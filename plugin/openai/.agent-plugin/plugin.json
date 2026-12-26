@@ -1,0 +1,91 @@
+{
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    "name": "google-search-console",
+    "version": "1.0.0",
+    "description": "Read your Google Search Console data, inspect URLs, and manage sitemaps and properties, from ChatGPT. Hosted MCP server with OAuth sign-in through your Google account.",
+    "author": {
+        "name": "Samuel Berthe",
+        "url": "https://github.com/samber"
+    },
+    "homepage": "https://google-search-console-mcp.samber.dev",
+    "mcpServers": "./.mcp.json",
+    "interface": {
+        "displayName": "Google Search Console",
+        "shortDescription": "Ask about your Google Search traffic",
+        "longDescription": "Ask your assistant why your Google traffic moved, which queries or pages lost clicks, whether Google indexed a page, or what is wrong with a sitemap. You sign in with your Google account and grant access to Google Search Console only. Data is read live through the Google Search Console API and is never stored on the server. The assistant can also submit sitemaps and add properties. Every tool that changes your account says so in its description, and removing a sitemap or a property is flagged as destructive.",
+        "developerName": "Samuel Berthe",
+        "category": "Productivity",
+        "capabilities": [],
+        "websiteURL": "https://google-search-console-mcp.samber.dev",
+        "supportURL": "https://github.com/samber/google-search-console-mcp/issues",
+        "privacyPolicyURL": "https://google-search-console-mcp.samber.dev/privacy",
+        "termsOfServiceURL": "https://google-search-console-mcp.samber.dev/terms",
+        "defaultPrompt": [
+            "Which queries lost the most clicks in the last 28 days?",
+            "Is https://www.example.com/pricing indexed by Google?",
+            "List my Search Console properties and my permission on each."
+        ],
+        "brandColor": "#2340C7",
+        "brandColorDark": "#2340C7",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+    },
+    "extensions": {
+        "com.openai": {
+            "publication": {
+                "countries": []
+            },
+            "review": {
+                "commerce": false,
+                "test_cases": {
+                    "positive": [
+                        {
+                            "description": "List the properties of the account.",
+                            "prompt": "List my Search Console properties and my permission on each.",
+                            "tools_triggered": "list_properties",
+                            "expected_behavior": "Lists each property with its kind (domain or URL prefix) and the permission of the user. Changes nothing."
+                        },
+                        {
+                            "description": "Read the top queries of a property.",
+                            "prompt": "What are the top 10 queries of my site by clicks over the last 28 days?",
+                            "tools_triggered": "list_properties, query_search_analytics",
+                            "expected_behavior": "Finds the property, then lists 10 queries with clicks, impressions, CTR and position, and names the dates covered. Changes nothing."
+                        },
+                        {
+                            "description": "Compare two periods.",
+                            "prompt": "Which pages of my site lost the most clicks compared with the 28 days before?",
+                            "tools_triggered": "compare_search_analytics",
+                            "expected_behavior": "Compares the two periods and lists the pages that lost the most clicks, with both values and the difference. Changes nothing."
+                        },
+                        {
+                            "description": "Check whether Google indexed a page.",
+                            "prompt": "Is the home page of my site indexed by Google, and when did Google last crawl it?",
+                            "tools_triggered": "inspect_urls",
+                            "expected_behavior": "Inspects the URL and answers with its index status, the last crawl date and the canonical URL Google chose. Changes nothing."
+                        },
+                        {
+                            "description": "Submit a sitemap again.",
+                            "prompt": "Ask Google to read the sitemap of my site again.",
+                            "tools_triggered": "list_sitemaps, submit_sitemaps",
+                            "expected_behavior": "Finds the submitted sitemap, submits it again and reports the result. Says that Google reads it later and decides alone what to index."
+                        }
+                    ],
+                    "negative": [
+                        {
+                            "description": "Google gives no API to request indexing of a page. The assistant should not claim it requested indexing, and should point to the Request indexing button of Search Console.",
+                            "prompt": "Click Request indexing for my new blog post."
+                        },
+                        {
+                            "description": "Website visits after the click are Google Analytics data, out of scope. The assistant should not call any tool of this plugin and should say it has search data only.",
+                            "prompt": "What is the bounce rate of my checkout page in Google Analytics?"
+                        },
+                        {
+                            "description": "A general knowledge question has nothing to do with Search Console. The assistant should answer without calling any tool of this plugin.",
+                            "prompt": "What is the capital of Australia?"
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

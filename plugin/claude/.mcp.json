@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "google-search-console": {
+      "type": "http",
+      "url": "https://mcp.google-search-console-mcp.samber.dev/mcp",
+      "oauth": {
+        "authServerMetadataUrl": "https://mcp.google-search-console-mcp.samber.dev/.well-known/oauth-authorization-server",
+        "scopes": "search_console"
+      }
+    }
+  }
+}

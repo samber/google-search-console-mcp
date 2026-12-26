@@ -1,0 +1,481 @@
+package tools
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/google-search-console-mcp/internal/searchconsole"
+)
+
+const (
+	// testDay and testPastDay start the periods the tests choose.
+	testDay     = "2026-12-01"
+	testPastDay = "2026-11-01"
+	// queryFell and queryGrew are the queries that moved between two periods.
+	queryFell = "fell"
+	queryGrew = "grew"
+)
+
+// row is an analytics row with its CTR computed.
+func row(clicks, impressions, position float64, keys ...string) searchconsole.AnalyticsRow {
+	r := searchconsole.AnalyticsRow{Keys: keys, Clicks: clicks, Impressions: impressions, Position: position}
+	if impressions > 0 {
+		r.CTR = clicks / impressions
+	}
+
+	return r
+}
+
+// pagedRows answers like Google: rows from Offset, at most Limit of them.
+func pagedRows(rows []searchconsole.AnalyticsRow) func(searchconsole.AnalyticsQuery) searchconsole.AnalyticsResult {
+	return func(q searchconsole.AnalyticsQuery) searchconsole.AnalyticsResult {
+		start := min(q.Offset, len(rows))
+
+		return searchconsole.AnalyticsResult{Rows: slices.Clone(rows[start:min(start+q.Limit, len(rows))]), Aggregation: "byProperty"}
+	}
+}
+
+func TestQueryAnalytics_Defaults(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	var out AnalyticsOutput
+
+	h.ok(toolQueryAnalytics, queryArgs(), &out)
+
+	// 28 days ending 3 days before the 26th, Google's current day.
+	want := searchconsole.AnalyticsQuery{StartDate: "2026-11-26", EndDate: "2026-12-23", Dimensions: []string{}, Filters: []searchconsole.Filter{}, Limit: defaultAnalyticsLimit + 1}
+	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("queries = %+v, want %+v", got, want)
+	}
+
+	if out.Period != (DateRange{"2026-11-26", "2026-12-23"}) || out.NextCursor != "" ||
+		!slices.Equal(out.Columns, []string{metricClicks, metricImpressions, metricCTR, metricPosition}) ||
+		!reflect.DeepEqual(out.Rows, [][]any{{1.0, 10.0, 0.1, 3.0}}) {
+		t.Errorf("output = %+v", out)
+	}
+}
+
+func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.ok(toolQueryAnalytics, map[string]any{
+		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		argDimensions: []string{dimQuery, dimAppearance},
+		argFilters: []map[string]any{
+			{argDimension: dimCountry, argValue: "FRA"},
+			{argDimension: dimDevice, argOperator: "not_equals", argValue: "mobile"},
+			{argDimension: dimQuery, argOperator: opRegex, argValue: "^Go"},
+			{argDimension: dimPage, argOperator: "contains", argValue: "/Blog/"},
+		},
+		argSearchType: typeWebMultimodal, "generative_ai": true, argDataState: dataStateAll, argAggregation: "auto", argLimit: 5,
+	}, nil)
+
+	want := searchconsole.AnalyticsQuery{
+		StartDate: testDay, EndDate: "2026-12-07", Dimensions: []string{"query", "searchAppearance"},
+		Filters: []searchconsole.Filter{
+			{Dimension: "country", Operator: "equals", Expression: "fra"},
+			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},
+			{Dimension: "query", Operator: "includingRegex", Expression: "^Go"},
+			{Dimension: "page", Operator: "contains", Expression: "/Blog/"},
+		},
+		Type: "webMultimodal", Scope: "generativeAi", DataState: "all", Aggregation: "auto", Limit: 6,
+	}
+	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("queries = %+v, want %+v", got, want)
+	}
+}
+
+func TestQueryAnalytics_HourAndBranded(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.ok(toolQueryAnalytics, map[string]any{
+		argProperty: testDomain, argDimensions: []string{dimHour},
+		argFilters: []map[string]any{{argDimension: dimBranded, argValue: brandedNo}},
+	}, nil)
+
+	got := h.client.sentQueries()[0]
+	if got.DataState != "hourly_all" || got.StartDate != "2026-12-25" || got.EndDate != "2026-12-26" {
+		t.Errorf("hourly query = %+v, want hourly data of the last 2 days", got)
+	}
+
+	if want := (searchconsole.Filter{Dimension: "brandedClassification", Operator: "equals", Expression: "NON_BRANDED"}); got.Filters[0] != want {
+		t.Errorf("filter = %+v, want %+v", got.Filters[0], want)
+	}
+}
+
+// TestQueryAnalytics_NoPosition: Google measures no position for Discover, so
+// the column is left out rather than filled with zeros.
+func TestQueryAnalytics_NoPosition(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	var out AnalyticsOutput
+
+	h.ok(toolQueryAnalytics, map[string]any{argProperty: testDomain, argSearchType: typeDiscover}, &out)
+
+	if slices.Contains(out.Columns, metricPosition) || len(out.Rows[0]) != len(out.Columns) {
+		t.Errorf("columns = %v, rows = %v", out.Columns, out.Rows)
+	}
+}
+
+func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
+	t.Parallel()
+
+	filter := func(dim, op, v string) []map[string]any {
+		return []map[string]any{{argDimension: dim, argOperator: op, argValue: v}}
+	}
+
+	cases := map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"property":           {map[string]any{argProperty: "example.com"}, "property must look like"},
+		"prefix, no slash":   {map[string]any{argProperty: "https://example.com"}, "property must look like"},
+		argDimension:         {map[string]any{argDimensions: []string{"city"}}, "dimensions must be"},
+		"repeated dimension": {map[string]any{argDimensions: []string{dimQuery, dimQuery}}, "dimensions must be different"},
+		"search type":        {map[string]any{argSearchType: "maps"}, "search_type must be one of"},
+		argAggregation:       {map[string]any{argAggregation: "byPage"}, "aggregation must be one of"},
+		"data state":         {map[string]any{argDataState: "fresh"}, "data_state must be"},
+		"data state by hour": {map[string]any{argDimensions: []string{dimHour}, argDataState: "fresh"}, "data_state must be"},
+		"final by hour":      {map[string]any{argDimensions: []string{dimHour}, argDataState: dataStateFinal}, "no final data"},
+		"date":               {map[string]any{argStartDate: "12/01/2026"}, "start_date must be a day"},
+		"end date":           {map[string]any{argEndDate: "yesterday"}, "end_date must be a day"},
+		"dates reversed":     {map[string]any{argStartDate: "2026-12-05", argEndDate: testDay}, "must not be after"},
+		"filter dimension":   {map[string]any{argFilters: filter(dimDate, opEquals, testDay)}, "filter days with start_date"},
+		"filter operator":    {map[string]any{argFilters: filter(dimQuery, "like", "a")}, "operator must be one of"},
+		"empty filter":       {map[string]any{argFilters: filter(dimQuery, opEquals, "")}, "value must hold"},
+		"regex":              {map[string]any{argFilters: filter(dimQuery, opRegex, "a(?=b)")}, "RE2"},
+		"branded operator":   {map[string]any{argFilters: filter(dimBranded, "contains", brandedYes)}, "branded filter takes"},
+		"branded regex":      {map[string]any{argFilters: filter(dimBranded, opRegex, brandedYes)}, "branded filter takes"},
+		"branded value":      {map[string]any{argFilters: filter(dimBranded, opEquals, "yes")}, "branded filter takes"},
+		"branded with query": {map[string]any{argFilters: append(filter(dimBranded, opEquals, brandedYes), filter(dimQuery, opEquals, "a")...)}, "cannot be combined"},
+		"property by page":   {map[string]any{argAggregation: aggregationProperty, argDimensions: []string{dimPage}}, "cannot be combined"},
+		"property, discover": {map[string]any{argAggregation: aggregationProperty, argSearchType: typeDiscover}, "does not exist"},
+		"generative ai":      {map[string]any{"generative_ai": true, argSearchType: "news"}, "generative_ai works with"},
+		"order":              {map[string]any{argOrderBy: "revenue"}, "order_by must be"},
+		"ascending alone":    {map[string]any{"ascending": true}, "ascending needs order_by"},
+		"ctr in percent":     {map[string]any{"max_ctr": 2}, "ratio"},
+		"positions reversed": {map[string]any{"min_position": 20, "max_position": 5}, "max_position"},
+		"position, discover": {map[string]any{"min_position": 5, argSearchType: typeDiscover}, "no position"},
+		"limit":              {map[string]any{argLimit: maxAnalyticsLimit + 1}, "limit must be"},
+		"cursor":             {map[string]any{"cursor": "nope"}, "cursor is not valid"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+
+			if _, ok := tc.args[argProperty]; !ok {
+				tc.args[argProperty] = testDomain
+			}
+
+			res := h.call(toolQueryAnalytics, tc.args)
+			if !res.IsError || !strings.Contains(resultText(res), tc.want) {
+				t.Errorf("error = %q (isError %v), want %q", resultText(res), res.IsError, tc.want)
+			}
+
+			if n := h.client.callsOf(methodQuery); n != 0 {
+				t.Errorf("Google calls = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// readAllRows follows next_cursor to the end and returns the first column.
+func readAllRows(t *testing.T, h *harness, args map[string]any) (keys []string, pages int) {
+	t.Helper()
+
+	for {
+		var out AnalyticsOutput
+
+		h.ok(toolQueryAnalytics, args, &out)
+
+		pages++
+
+		for _, r := range out.Rows {
+			keys = append(keys, fmt.Sprint(r[0]))
+		}
+
+		if out.NextCursor == "" {
+			return keys, pages
+		}
+
+		if pages > 20 {
+			t.Fatal("the cursor never ends")
+		}
+
+		args["cursor"] = out.NextCursor
+	}
+}
+
+func TestQueryAnalytics_Pages(t *testing.T) {
+	t.Parallel()
+
+	rows := make([]searchconsole.AnalyticsRow, 0, 7)
+	want := make([]string, 0, 7)
+
+	for i := range 7 {
+		want = append(want, fmt.Sprintf("q%d", i))
+		rows = append(rows, row(float64(10-i), 100, 5, want[i]))
+	}
+
+	for name, extra := range map[string]map[string]any{
+		"by Google": {},
+		// Equal impressions on every row: only the tie-break keeps the pages apart.
+		"by this server": {argOrderBy: metricImpressions},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.client.analytics = pagedRows(rows)
+
+			args := map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}, argLimit: 3}
+			maps.Copy(args, extra)
+
+			if keys, pages := readAllRows(t, h, args); !slices.Equal(keys, want) || pages != 3 {
+				t.Errorf("rows = %v in %d pages, want %v in 3", keys, pages, want)
+			}
+		})
+	}
+}
+
+// TestQueryAnalytics_CursorPinsTheCall: a cursor keeps the days of the first
+// page when the day changes, and is refused with other arguments.
+func TestQueryAnalytics_CursorPinsTheCall(t *testing.T) {
+	t.Parallel()
+
+	now := testNow
+	h := newHarness(t, func(d *Deps) { d.now = func() time.Time { return now } })
+	h.client.analytics = pagedRows([]searchconsole.AnalyticsRow{row(2, 10, 1, "a"), row(1, 10, 1, "b")})
+
+	args := map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}, argLimit: 1}
+
+	var out AnalyticsOutput
+
+	h.ok(toolQueryAnalytics, args, &out)
+
+	first := out.Period
+	now = now.AddDate(0, 0, 1)
+	args["cursor"] = out.NextCursor
+
+	h.ok(toolQueryAnalytics, args, &out)
+
+	if out.Period != first {
+		t.Errorf("second page covers %+v, want %+v", out.Period, first)
+	}
+
+	args[argDimensions] = []string{dimPage}
+	h.fail(toolQueryAnalytics, args, "cursor is not valid: pass next_cursor of the previous answer unchanged, with the same other arguments")
+}
+
+func TestQueryAnalytics_SortsAndFiltersByMetric(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.client.analytics = pagedRows([]searchconsole.AnalyticsRow{
+		row(50, 100, 1.2, "brand"),
+		row(3, 900, 8, "generics"),
+		row(2, 400, 12.5, "channels"),
+		row(1, 5, 9, "rare"),
+		row(0, 2000, 45, "far"),
+	})
+
+	var out AnalyticsOutput
+
+	h.ok(toolQueryAnalytics, map[string]any{
+		argProperty: testDomain, argDimensions: []string{dimQuery}, argOrderBy: metricImpressions,
+		"min_impressions": 100, "min_position": 5, "max_position": 20, "max_ctr": 0.05,
+	}, &out)
+
+	want := [][]any{{"generics", 3.0, 900.0, 0.0033, 8.0}, {"channels", 2.0, 400.0, 0.005, 12.5}}
+	if !reflect.DeepEqual(out.Rows, want) {
+		t.Errorf("rows = %v, want %v", out.Rows, want)
+	}
+
+	if q := h.client.sentQueries()[0]; q.Limit != searchconsole.MaxRows || q.Offset != 0 {
+		t.Errorf("query = %+v, want every row Google gives", q)
+	}
+
+	h.ok(toolQueryAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}, argOrderBy: metricPosition, "ascending": true, argLimit: 2}, &out)
+
+	if out.Rows[0][0] != "brand" || out.Rows[1][0] != "generics" {
+		t.Errorf("best positions = %v", out.Rows)
+	}
+}
+
+// TestAnalytics_SaysWhenRowsAreMissing: at Google's maximum, rows that this
+// server could not see may rank first; the answer must say so.
+func TestAnalytics_SaysWhenRowsAreMissing(t *testing.T) {
+	t.Parallel()
+
+	rows := make([]searchconsole.AnalyticsRow, searchconsole.MaxRows)
+	for i := range rows {
+		rows[i] = row(1, 10, 5, fmt.Sprintf("q%d", i))
+	}
+
+	h := newHarness(t)
+	h.client.analytics = pagedRows(rows)
+
+	var out AnalyticsOutput
+
+	h.ok(toolQueryAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}, argOrderBy: metricPosition}, &out)
+
+	if !slices.Equal(out.Notes, []string{noteTruncated}) {
+		t.Errorf("notes = %v, want the truncation", out.Notes)
+	}
+
+	var cmpOut CompareOutput
+
+	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}, &cmpOut)
+
+	if len(cmpOut.Notes) != 1 || !strings.HasPrefix(cmpOut.Notes[0], noteTruncated) {
+		t.Errorf("compare notes = %v, want the truncation", cmpOut.Notes)
+	}
+}
+
+// twoPeriods answers the recent period (from recentStart) and the earlier one.
+func twoPeriods(recentStart string, now, before []searchconsole.AnalyticsRow) func(searchconsole.AnalyticsQuery) searchconsole.AnalyticsResult {
+	return func(q searchconsole.AnalyticsQuery) searchconsole.AnalyticsResult {
+		recent := q.StartDate == recentStart
+
+		switch {
+		case len(q.Dimensions) == 0 && recent:
+			return searchconsole.AnalyticsResult{Rows: []searchconsole.AnalyticsRow{row(90, 1000, 6)}}
+		case len(q.Dimensions) == 0:
+			return searchconsole.AnalyticsResult{Rows: []searchconsole.AnalyticsRow{row(120, 1000, 5)}}
+		case recent:
+			return searchconsole.AnalyticsResult{Rows: slices.Clone(now)}
+		}
+
+		return searchconsole.AnalyticsResult{Rows: slices.Clone(before)}
+	}
+}
+
+func TestCompareAnalytics(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.client.analytics = twoPeriods("2026-11-26",
+		[]searchconsole.AnalyticsRow{row(10, 100, 7, queryFell), row(9, 50, 3, "new"), row(5, 100, 2, queryGrew)},
+		[]searchconsole.AnalyticsRow{row(40, 200, 4, queryFell), row(2, 80, 6, queryGrew), row(1, 9, 9, "gone")})
+
+	args := map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}
+
+	var out CompareOutput
+
+	h.ok(toolCompareAnalytics, args, &out)
+
+	if out.EarlierPeriod != (DateRange{"2026-10-29", "2026-11-25"}) {
+		t.Errorf("earlier period = %+v, want the 28 days just before", out.EarlierPeriod)
+	}
+
+	if out.Summary != "clicks 120 to 90 (-25%), impressions 1000 to 1000 (+0%); 4 of 4 rows" || out.Totals.Clicks != 90 || *out.EarlierTotals.Position != 5 {
+		t.Errorf("totals = %q %+v %+v", out.Summary, out.Totals, out.EarlierTotals)
+	}
+
+	want := [][]any{
+		{queryFell, 10.0, 40.0, -30.0, 100.0, 200.0, -100.0, 7.0, 4.0, 3.0},
+		{"new", 9.0, 0.0, 9.0, 50.0, 0.0, 50.0, 3.0, nil, nil},
+		{queryGrew, 5.0, 2.0, 3.0, 100.0, 80.0, 20.0, 2.0, 6.0, -4.0},
+		{"gone", 0.0, 1.0, -1.0, 0.0, 9.0, -9.0, nil, 9.0, nil},
+	}
+	if !reflect.DeepEqual(out.Rows, want) || len(out.Columns) != len(want[0]) {
+		t.Errorf("columns = %v, rows = %v, want %v", out.Columns, out.Rows, want)
+	}
+
+	firstColumn := func(extra map[string]any) []string {
+		a := map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}
+		maps.Copy(a, extra)
+
+		var o CompareOutput
+
+		h.ok(toolCompareAnalytics, a, &o)
+
+		keys := []string{}
+		for _, r := range o.Rows {
+			keys = append(keys, fmt.Sprint(r[0]))
+		}
+
+		return keys
+	}
+
+	for name, tc := range map[string]struct {
+		extra map[string]any
+		want  []string
+	}{
+		"losses":           {map[string]any{argShow: showLosses}, []string{queryFell, "gone"}},
+		"gains":            {map[string]any{argShow: showGains}, []string{"new", queryGrew}},
+		"better positions": {map[string]any{argShow: showGains, argOrderBy: metricPosition}, []string{queryGrew}},
+		"without noise":    {map[string]any{"min_impressions": 60}, []string{queryFell, queryGrew}},
+		"limit":            {map[string]any{argLimit: 1}, []string{queryFell}},
+	} {
+		if got := firstColumn(tc.extra); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: rows = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestCompareAnalytics_Periods(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	var out CompareOutput
+
+	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argCompareWith: compareWithYear}, &out)
+
+	// 52 weeks earlier: the same weekdays.
+	if out.EarlierPeriod != (DateRange{"2025-11-27", "2025-12-24"}) || out.Rows != nil {
+		t.Errorf("previous year = %+v, rows %v", out.EarlierPeriod, out.Rows)
+	}
+
+	// Totals only: 2 requests, one row each.
+	for _, q := range h.client.sentQueries() {
+		if q.Limit != 1 || len(q.Dimensions) != 0 {
+			t.Errorf("query = %+v, want totals", q)
+		}
+	}
+
+	h.ok(toolCompareAnalytics, map[string]any{
+		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		"compare_start_date": testPastDay, "compare_end_date": "2026-11-03",
+	}, &out)
+
+	if out.EarlierPeriod != (DateRange{testPastDay, "2026-11-03"}) || len(out.Notes) != 1 {
+		t.Errorf("custom period = %+v, notes %v; want a note on the lengths", out.EarlierPeriod, out.Notes)
+	}
+
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"date dimension": {map[string]any{argDimensions: []string{dimDate}}, "two periods share no day"},
+		"both ways":      {map[string]any{argCompareWith: compareWithYear, "compare_start_date": testPastDay}, "not both"},
+		"half a period":  {map[string]any{"compare_start_date": testPastDay}, "compare_end_date must be a day"},
+		argCompareWith:   {map[string]any{argCompareWith: "last_year"}, "compare_with must be"},
+		argShow:          {map[string]any{argShow: "winners"}, "show must be"},
+		"order":          {map[string]any{argOrderBy: metricCTR}, "order_by must be"},
+		"position":       {map[string]any{argOrderBy: metricPosition, argSearchType: typeDiscover}, "no position"},
+	} {
+		tc.args[argProperty] = testDomain
+
+		if res := h.call(toolCompareAnalytics, tc.args); !res.IsError || !strings.Contains(resultText(res), tc.want) {
+			t.Errorf("%s: error = %q, want %q", name, resultText(res), tc.want)
+		}
+	}
+
+	h.client.setErr(methodQuery, searchconsole.ErrNoAccess)
+	h.fail(toolCompareAnalytics, map[string]any{argProperty: testDomain}, msgNoAccess)
+}

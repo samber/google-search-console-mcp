@@ -1,0 +1,18 @@
+{
+  "name": "google-search-console",
+  "displayName": "Google Search Console",
+  "version": "1.0.0",
+  "description": "Read your Google Search Console data, inspect URLs, and manage sitemaps and properties, from Claude.",
+  "author": {
+    "name": "Samuel Berthe",
+    "url": "https://github.com/samber"
+  },
+  "homepage": "https://google-search-console-mcp.samber.dev",
+  "repository": "https://github.com/samber/google-search-console-mcp",
+  "icon": "https://google-search-console-mcp.samber.dev/web-app-manifest-512x512.png",
+  "privacyPolicyUrl": "https://google-search-console-mcp.samber.dev/privacy",
+  "documentationUrl": "https://google-search-console-mcp.samber.dev",
+  "termsOfServiceUrl": "https://google-search-console-mcp.samber.dev/terms",
+  "license": "MIT",
+  "keywords": ["google-search-console", "seo", "search-analytics", "sitemaps", "mcp"]
+}
