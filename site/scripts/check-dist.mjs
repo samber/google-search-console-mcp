@@ -55,7 +55,7 @@ const ALLOWED_HOSTS = new Set([
   // Google Tag Manager, loaded on every page at the owner's request.
   'www.googletagmanager.com',
   // PostHog through the owner's first-party proxy, loaded on every page at the owner's request.
-  'hogpost3.samber.dev',
+  'hogpost5.samber.dev',
   // Ahrefs Web Analytics, loaded on every page at the owner's request.
   'analytics.ahrefs.com',
   // Assistants' own pages, linked from the install dialogs (outbound links only).
@@ -75,6 +75,9 @@ const GOOGLE_POLICY_URL = 'https://developers.google.com/terms/api-services-user
 // Spec: the page script (copy button and card reveal) stays under 1 KB gzipped. The inline
 // Google Tag Manager and PostHog loaders add about 0.3 KB more, so the cap is 1.5 KB.
 const MAX_SCRIPT_GZIP_BYTES = 1536;
+
+// Measurement tools loaded by src/layouts/Base.astro, as the privacy policy names them.
+const ANALYTICS_TOOLS = ['Google Tag Manager', 'PostHog', 'Ahrefs Web Analytics'];
 
 const failures = [];
 const fail = (message) => failures.push(message);
@@ -245,8 +248,9 @@ if (existsSync(`${DIST}privacy.html`)) {
   const html = read('privacy.html');
   if (!visibleText(html).includes(LIMITED_USE_SENTENCE)) fail('privacy.html: the Google Limited Use sentence is missing or altered');
   if (!html.includes(`href="${GOOGLE_POLICY_URL}"`)) fail('privacy.html: link to the Google API Services User Data Policy is missing');
-  if (!visibleText(html).includes('This website sets no cookies and runs no analytics.')) {
-    fail('privacy.html: the no-cookies, no-analytics statement is missing');
+  // The policy must name every measurement tool that src/layouts/Base.astro loads.
+  for (const tool of ANALYTICS_TOOLS) {
+    if (!visibleText(html).includes(tool)) fail(`privacy.html: ${tool} is loaded but not named`);
   }
 }
 if (existsSync(`${DIST}terms.html`) && !visibleText(read('terms.html')).includes('French law')) {
