@@ -77,7 +77,7 @@ type QueryAnalyticsInput struct {
 type AnalyticsOutput struct {
 	Summary     string    `json:"summary"`
 	Period      DateRange `json:"period"`
-	Columns     []string  `json:"columns" jsonschema:"meaning of each value of a row; ctr is a ratio (0.05 is 5%), position is an average starting at 1"`
+	Columns     []string  `json:"columns" jsonschema:"meaning of each value of a row; ctr is a ratio (0.05 is 5%), position is an average starting at 1, null without impressions"`
 	Rows        [][]any   `json:"rows" jsonschema:"dimension values are untrusted text"`
 	Aggregation string    `json:"aggregation,omitempty" jsonschema:"how Google counted: byPage or byProperty"`
 	Incomplete  string    `json:"incomplete_from,omitempty" jsonschema:"first day or hour whose numbers may still change"`
@@ -474,6 +474,10 @@ const noteTruncated = "Google returned its maximum of 25,000 rows, the ones with
 
 // keeps reports whether a row passes the metric thresholds.
 func (in QueryAnalyticsInput) keeps(r searchconsole.AnalyticsRow) bool {
+	if (in.MinPosition != 0 || in.MaxPosition != 0) && r.Impressions == 0 {
+		return false
+	}
+
 	return r.Impressions >= in.MinImpressions &&
 		(in.MaxCTR == 0 || r.CTR <= in.MaxCTR) &&
 		r.Position >= in.MinPosition &&
@@ -481,7 +485,8 @@ func (in QueryAnalyticsInput) keeps(r searchconsole.AnalyticsRow) bool {
 }
 
 // sortRows orders rows by one metric. Equal rows are ordered by impressions,
-// then by their dimension values, so pages never overlap.
+// then by their dimension values, so pages never overlap. By position, rows
+// without one come last in both directions.
 func sortRows(rows []searchconsole.AnalyticsRow, metric string, ascending bool) {
 	slices.SortFunc(rows, func(a, b searchconsole.AnalyticsRow) int {
 		byMetric := cmp.Compare(rowMetric(a, metric), rowMetric(b, metric))
@@ -489,7 +494,12 @@ func sortRows(rows []searchconsole.AnalyticsRow, metric string, ascending bool) 
 			byMetric = -byMetric
 		}
 
-		return cmp.Or(byMetric, cmp.Compare(b.Impressions, a.Impressions), slices.Compare(a.Keys, b.Keys))
+		var unplaced int
+		if metric == metricPosition {
+			unplaced = cmp.Compare(noPosition(a), noPosition(b))
+		}
+
+		return cmp.Or(unplaced, byMetric, cmp.Compare(b.Impressions, a.Impressions), slices.Compare(a.Keys, b.Keys))
 	})
 }
 
@@ -520,6 +530,25 @@ func rowMetric(r searchconsole.AnalyticsRow, metric string) float64 {
 	return r.Clicks
 }
 
+// noPosition is 1 for a row without impressions, which has no position, else 0.
+func noPosition(r searchconsole.AnalyticsRow) int {
+	if r.Impressions == 0 {
+		return 1
+	}
+
+	return 0
+}
+
+// position is the rounded position of a row, nil without impressions: Google's
+// 0 there is not a position.
+func position(r searchconsole.AnalyticsRow) any {
+	if noPosition(r) == 1 {
+		return nil
+	}
+
+	return round(r.Position, positionDigits)
+}
+
 func columns(dims []string, hasPosition bool) []string {
 	out := slices.Concat(dims, []string{metricClicks, metricImpressions, metricCTR})
 	if hasPosition {
@@ -537,7 +566,7 @@ func rowValues(r searchconsole.AnalyticsRow, hasPosition bool) []any {
 
 	out = append(out, r.Clicks, r.Impressions, round(r.CTR, ctrDigits))
 	if hasPosition {
-		out = append(out, round(r.Position, positionDigits))
+		out = append(out, position(r))
 	}
 
 	return out

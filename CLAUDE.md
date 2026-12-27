@@ -80,7 +80,7 @@ Other `make` targets: `build` (compiles every package, then writes `dist/google-
 - **Property** (`siteUrl` at Google): `sc-domain:example.com` (domain), `https://www.example.com/` (URL prefix, final slash required) or `sc-creator-profile:...` (platform property: search performance only, never added or deleted through the API).
 - **Final data**: days Google finished counting, 2 to 3 days late. Default ranges end 3 days before today. Days are Pacific time, fixed at UTC-8.
 - **Load quota**: Search Analytics budget by query cost, over 10 minutes and 1 day. Answered as `ErrQuotaExceeded`, never retried.
-- **Position**: absent for Discover, Google News and generative AI results; the column is left out, never 0.
+- **Position**: absent for Discover, Google News and generative AI results; the column is left out, never 0. Without impressions it is `null`, never 0 (`position` in `analytics.go`; `MetricsOutput.MarshalJSON`).
 - **Testing mode**: unverified Google app; max 100 test users, Google refresh tokens expire 7 days after consent.
 - **Network volume**: the SQLite file may sit on a mounted network filesystem, so journal mode is DELETE, not WAL. No replication or backup ships with the project.
 

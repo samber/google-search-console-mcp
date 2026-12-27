@@ -198,10 +198,10 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		"news app, filter":   {map[string]any{argSearchType: typeGoogleNews, argFilters: filter(dimQuery, opEquals, "a")}, "search_type google_news has no query data"},
 		"multimodal, query":  {map[string]any{argSearchType: typeWebMultimodal, argDimensions: []string{dimQuery}}, "search_type web_multimodal has no query data"},
 		"order":              {map[string]any{argOrderBy: "revenue"}, "order_by must be"},
-		"ascending alone":    {map[string]any{"ascending": true}, "ascending needs order_by"},
+		"ascending alone":    {map[string]any{argAscending: true}, "ascending needs order_by"},
 		"ctr in percent":     {map[string]any{"max_ctr": 2}, "ratio"},
-		"positions reversed": {map[string]any{"min_position": 20, "max_position": 5}, "max_position"},
-		"position, discover": {map[string]any{"min_position": 5, argSearchType: typeDiscover}, "no position"},
+		"positions reversed": {map[string]any{argMinPosition: 20, argMaxPosition: 5}, argMaxPosition},
+		"position, discover": {map[string]any{argMinPosition: 5, argSearchType: typeDiscover}, "no position"},
 		"limit":              {map[string]any{argLimit: maxAnalyticsLimit + 1}, "limit must be"},
 		"cursor":             {map[string]any{"cursor": "nope"}, "cursor is not valid"},
 	}
