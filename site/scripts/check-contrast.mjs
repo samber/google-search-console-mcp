@@ -16,6 +16,7 @@ const PAIRS = [
   ['ink', 'card', 7],
   ['red', 'card', 4.5],
   ['on-mark', 'mark', 7],
+  ['on-mark-loss', 'mark-loss', 7],
 ];
 
 const css = readFileSync(TOKENS_FILE, 'utf8');
