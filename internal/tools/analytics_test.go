@@ -78,7 +78,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 			{argDimension: dimQuery, argOperator: opRegex, argValue: "^Go"},
 			{argDimension: dimPage, argOperator: "contains", argValue: "/Blog/"},
 		},
-		argSearchType: typeWeb, argDataState: dataStateAll, argAggregation: "auto", argLimit: 5,
+		argSearchType: typeWeb, argDataState: dataStateAll, argAggregation: aggregationAuto, argLimit: 5,
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
@@ -87,9 +87,9 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 			{Dimension: "country", Operator: "equals", Expression: "fra"},
 			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},
 			{Dimension: "query", Operator: "includingRegex", Expression: "^Go"},
-			{Dimension: "page", Operator: "contains", Expression: "/Blog/"},
+			{Dimension: dimPage, Operator: "contains", Expression: "/Blog/"},
 		},
-		Type: "web", DataState: "all", Aggregation: "auto", Limit: 6,
+		Type: "web", DataState: "all", Aggregation: aggregationAuto, Limit: 6,
 	}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
@@ -163,7 +163,7 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		argDimension:         {map[string]any{argDimensions: []string{"city"}}, "dimensions must be"},
 		"repeated dimension": {map[string]any{argDimensions: []string{dimQuery, dimQuery}}, "dimensions must be different"},
 		"search type":        {map[string]any{argSearchType: "maps"}, "search_type must be one of"},
-		argAggregation:       {map[string]any{argAggregation: "byPage"}, "aggregation must be one of"},
+		argAggregation:       {map[string]any{argAggregation: googleAggregationByPage}, "aggregation must be one of"},
 		"data state":         {map[string]any{argDataState: "fresh"}, "data_state must be"},
 		"data state by hour": {map[string]any{argDimensions: []string{dimHour}, argDataState: "fresh"}, "data_state must be"},
 		"final by hour":      {map[string]any{argDimensions: []string{dimHour}, argDataState: dataStateFinal}, "no final data"},
@@ -332,7 +332,9 @@ func TestQueryAnalytics_SortsAndFiltersByMetric(t *testing.T) {
 		t.Errorf("rows = %v, want %v", out.Rows, want)
 	}
 
-	if q := h.client.sentQueries()[0]; q.Limit != searchconsole.MaxRows || q.Offset != 0 {
+	// The first page of a grouping by query also asks for the totals, in
+	// parallel: find the rows request by its dimensions.
+	if q, _ := queriesOf(t, h); q.Limit != searchconsole.MaxRows || q.Offset != 0 {
 		t.Errorf("query = %+v, want every row Google gives", q)
 	}
 

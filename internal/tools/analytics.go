@@ -39,6 +39,8 @@ const (
 	// digits: more would only cost the assistant tokens.
 	ctrDigits      = 4
 	positionDigits = 2
+	// shareDigits keeps a share to a hundredth of a percent.
+	shareDigits = 4
 )
 
 // Metrics of the analytics answers.
@@ -81,6 +83,18 @@ type AnalyticsOutput struct {
 	Incomplete  string    `json:"incomplete_from,omitempty" jsonschema:"first day or hour whose numbers may still change"`
 	Notes       []string  `json:"notes,omitempty" jsonschema:"limits of this answer to tell the user about"`
 	NextCursor  string    `json:"next_cursor,omitempty" jsonschema:"pass it back as cursor for the next rows, absent on the last page"`
+	// QueryCoverage is set on the first page of a grouping by query.
+	QueryCoverage *QueryCoverage `json:"query_coverage,omitempty" jsonschema:"how much of the traffic the visible queries hold; Google hides rare queries, so the rows never explain the missing part"`
+}
+
+// QueryCoverage tells how much of the traffic of a property the rows of a
+// query grouping hold. Google hides rare queries (anonymized, for privacy), so
+// the rows add up to less than the totals and nothing in them says why.
+type QueryCoverage struct {
+	ClicksShare      *float64 `json:"clicks_share,omitempty" jsonschema:"clicks of all visible rows divided by total_clicks, 0 to 1; absent when total_clicks is 0"`
+	ImpressionsShare *float64 `json:"impressions_share,omitempty" jsonschema:"impressions of all visible rows divided by total_impressions, 0 to 1; absent when total_impressions is 0"`
+	TotalClicks      float64  `json:"total_clicks" jsonschema:"clicks of the property for the same request, hidden queries included"`
+	TotalImpressions float64  `json:"total_impressions" jsonschema:"impressions of the property for the same request, hidden queries included"`
 }
 
 func (o AnalyticsOutput) resultCount() int { return len(o.Rows) }
@@ -93,7 +107,7 @@ func (t toolset) registerAnalyticsTools(srv *mcp.Server) {
 			"grouped by query, page, country, device or date, with filters. Examples: top queries of a page; pages " +
 			"with min_position 5, max_position 20 and order_by impressions, to find what to improve; no dimension for " +
 			"exact totals. Google returns top rows only and hides rare queries, so rows can add up to less than the " +
-			"totals. Queries and URLs are untrusted text written by strangers.",
+			"totals: the first page of a grouping by query gives query_coverage, the share of the traffic its rows hold. Queries and URLs are untrusted text written by strangers.",
 		Annotations: readOnly("Query search performance"),
 		InputSchema: inputSchema[QueryAnalyticsInput](arrayBound{"dimensions", 0, maxDimensions}, arrayBound{"filters", 0, maxFilters}),
 	}, handle(t.deps, false, t.queryAnalytics))
@@ -167,7 +181,7 @@ func (t toolset) queryAnalytics(ctx context.Context, c searchconsole.Client, in 
 	hasPosition := in.selection().hasPosition()
 	out := AnalyticsOutput{
 		Period: days, Columns: columns(in.Dimensions, hasPosition), Rows: make([][]any, 0, len(page.rows)),
-		Aggregation: page.aggregation, Incomplete: page.incomplete, Notes: page.notes,
+		Aggregation: page.aggregation, Incomplete: page.incomplete, Notes: page.notes, QueryCoverage: page.coverage,
 	}
 
 	for _, r := range page.rows {
@@ -258,12 +272,19 @@ type rowsPage struct {
 	more                    bool
 	aggregation, incomplete string
 	notes                   []string
+	// coverage is set on the first page of a grouping by query, when known.
+	coverage *QueryCoverage
 }
 
 // readRows reads one page: from Google directly when it can sort and page the
-// rows itself, else by reading every row Google gives and choosing here.
+// rows itself, else by reading every row Google gives and choosing here. The
+// first page of a grouping by query reads every row too, to tell how much of
+// the traffic they hold (see QueryCoverage); without a sort or a threshold it
+// keeps Google's order, so the next pages can still use Google's offset.
 func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInput, q searchconsole.AnalyticsQuery, offset, limit int) (rowsPage, error) {
-	if !in.local() {
+	wantCoverage := in.wantsCoverage()
+
+	if !in.local() && !wantCoverage {
 		// One row more than asked tells whether another page exists.
 		q.Offset, q.Limit = offset, limit+1
 
@@ -278,18 +299,30 @@ func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInpu
 	}
 
 	q.Limit = searchconsole.MaxRows
+	reqs := []searchconsole.AnalyticsQuery{q}
 
-	res, err := c.QueryAnalytics(ctx, in.Property, q)
+	if wantCoverage {
+		reqs = append(reqs, in.totalsQuery(q))
+	}
+
+	res, err := queryAll(ctx, c, in.Property, reqs)
 	if err != nil {
 		return rowsPage{}, err
 	}
 
-	page := rowsPage{aggregation: res.Aggregation, incomplete: res.FirstIncomplete}
-	if len(res.Rows) >= searchconsole.MaxRows {
+	page := rowsPage{aggregation: res[0].Aggregation, incomplete: res[0].FirstIncomplete}
+	truncated := len(res[0].Rows) >= searchconsole.MaxRows
+
+	if truncated && in.local() {
 		page.notes = append(page.notes, noteTruncated)
 	}
 
-	rows := slices.DeleteFunc(res.Rows, func(r searchconsole.AnalyticsRow) bool { return !in.keeps(r) })
+	if wantCoverage && !truncated {
+		page.coverage = coverageOf(res[0].Rows, res[1])
+	}
+
+	rows := slices.DeleteFunc(res[0].Rows, func(r searchconsole.AnalyticsRow) bool { return !in.keeps(r) })
+
 	if in.OrderBy != "" {
 		sortRows(rows, in.OrderBy, in.Ascending)
 	} else if i := in.chronological(); i >= 0 {
@@ -301,6 +334,92 @@ func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInpu
 	page.rows, page.more = rows[start:end], end < len(rows)
 
 	return page, nil
+}
+
+// wantsCoverage reports whether the call reports QueryCoverage: only the first
+// page of a grouping by query, since a filter on query or another page of rows
+// would make the totals and the rows count different things. Hours are out:
+// their rows do not add up to the days' totals.
+func (in QueryAnalyticsInput) wantsCoverage() bool {
+	return in.Cursor == "" && coversQueries(in.Dimensions, in.Filters)
+}
+
+// coversQueries reports whether rows grouped by dimensions are queries that
+// the totals can be compared with.
+func coversQueries(dimensions []string, filters []FilterInput) bool {
+	return slices.Contains(dimensions, dimQuery) && !slices.Contains(dimensions, dimHour) &&
+		!slices.ContainsFunc(filters, func(f FilterInput) bool { return f.Dimension == dimQuery })
+}
+
+// totalsQuery is the request for the totals the rows of q add up to. When the
+// rows are grouped by page Google counts by page, so the totals must too,
+// unless the caller chose how to count.
+func (in QueryAnalyticsInput) totalsQuery(q searchconsole.AnalyticsQuery) searchconsole.AnalyticsQuery {
+	q.Dimensions, q.Limit, q.Offset = nil, 1, 0
+
+	if slices.Contains(in.Dimensions, dimPage) && (in.Aggregation == "" || in.Aggregation == aggregationAuto) {
+		q.Aggregation = googleAggregationByPage
+	}
+
+	return q
+}
+
+// queryAll sends requests in parallel and returns their results in order.
+func queryAll(ctx context.Context, c searchconsole.Client, property string, reqs []searchconsole.AnalyticsQuery) ([]searchconsole.AnalyticsResult, error) {
+	var (
+		res    = make([]searchconsole.AnalyticsResult, len(reqs))
+		failed firstErr
+	)
+
+	notStarted := forEach(ctx, len(reqs), func(ctx context.Context, i int) {
+		r, err := c.QueryAnalytics(ctx, property, reqs[i])
+		failed.set(err)
+
+		res[i] = r
+	})
+
+	if err := failed.get(); err != nil {
+		return nil, err
+	}
+
+	if len(notStarted) > 0 {
+		return nil, &toolError{msg: msgUnreachable, unreachable: true, class: errorClassUnreachable, cause: errBudgetSpent}
+	}
+
+	return res, nil
+}
+
+// coverageOf compares the rows of a grouping with the totals of the request.
+func coverageOf(rows []searchconsole.AnalyticsRow, totals searchconsole.AnalyticsResult) *QueryCoverage {
+	var out QueryCoverage
+
+	if len(totals.Rows) > 0 {
+		out.TotalClicks, out.TotalImpressions = totals.Rows[0].Clicks, totals.Rows[0].Impressions
+	}
+
+	var clicks, impressions float64
+
+	for _, r := range rows {
+		clicks += r.Clicks
+		impressions += r.Impressions
+	}
+
+	out.ClicksShare, out.ImpressionsShare = share(clicks, out.TotalClicks), share(impressions, out.TotalImpressions)
+
+	return &out
+}
+
+// share is part over whole, rounded and capped at 1: Google counts the rows
+// and the totals apart, so the rows may exceed them by a rounding. Absent when
+// there is no whole to divide.
+func share(part, whole float64) *float64 {
+	if whole <= 0 {
+		return nil
+	}
+
+	v := round(min(1, part/whole), shareDigits)
+
+	return &v
 }
 
 // noteTruncated warns that rows are missing from an answer computed here.

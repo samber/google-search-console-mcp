@@ -43,7 +43,7 @@ var (
 		typeGoogleNews: "googleNews", typeWebMultimodal: "webMultimodal",
 	}
 	aggregationNames = map[string]string{
-		"auto": "auto", "page": "byPage", aggregationProperty: "byProperty", "news_showcase_panel": "byNewsShowcasePanel",
+		aggregationAuto: aggregationAuto, aggregationPage: googleAggregationByPage, aggregationProperty: "byProperty", "news_showcase_panel": "byNewsShowcasePanel",
 	}
 )
 
@@ -64,6 +64,8 @@ const (
 	typeDiscover        = "discover"
 	typeGoogleNews      = "google_news"
 	typeWebMultimodal   = "web_multimodal"
+	aggregationAuto     = "auto"
+	aggregationPage     = "page"
 	aggregationProperty = "property"
 	brandedYes          = "branded"
 	brandedNo           = "non_branded"
@@ -78,14 +80,15 @@ var searchTypesWithoutQueries = []string{typeDiscover, typeGoogleNews, typeWebMu
 
 // Google's values that no input name maps to.
 const (
-	googleScopeAI      = "generativeAi"
-	googleDataAll      = "all"
-	googleDataHourly   = "hourly_all"
-	googleBranded      = "BRANDED"
-	googleNonBranded   = "NON_BRANDED"
-	dataStateFinal     = "final"
-	dataStateAll       = "all"
-	defaultGoogleValue = ""
+	googleScopeAI           = "generativeAi"
+	googleAggregationByPage = "byPage"
+	googleDataAll           = "all"
+	googleDataHourly        = "hourly_all"
+	googleBranded           = "BRANDED"
+	googleNonBranded        = "NON_BRANDED"
+	dataStateFinal          = "final"
+	dataStateAll            = "all"
+	defaultGoogleValue      = ""
 )
 
 // FilterInput keeps the rows whose dimension matches.

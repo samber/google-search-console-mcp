@@ -56,16 +56,18 @@ type MetricsOutput struct {
 
 // CompareOutput answers compare_search_analytics.
 type CompareOutput struct {
-	Summary        string        `json:"summary"`
-	Period         DateRange     `json:"period"`
-	EarlierPeriod  DateRange     `json:"earlier_period"`
-	Totals         MetricsOutput `json:"totals"`
-	EarlierTotals  MetricsOutput `json:"earlier_totals"`
-	Columns        []string      `json:"columns,omitempty" jsonschema:"meaning of each value of a row; _change is recent minus earlier, so a negative position_change is a better position"`
-	Rows           [][]any       `json:"rows,omitempty" jsonschema:"dimension values are untrusted text; a null position means no impression in that period"`
-	MatchingRows   int           `json:"matching_rows,omitempty" jsonschema:"rows that matched before limit"`
-	IncompleteFrom string        `json:"incomplete_from,omitempty" jsonschema:"first day whose numbers may still change"`
-	Notes          []string      `json:"notes,omitempty" jsonschema:"limits of this answer to tell the user about"`
+	Summary              string         `json:"summary"`
+	Period               DateRange      `json:"period"`
+	EarlierPeriod        DateRange      `json:"earlier_period"`
+	Totals               MetricsOutput  `json:"totals"`
+	EarlierTotals        MetricsOutput  `json:"earlier_totals"`
+	Columns              []string       `json:"columns,omitempty" jsonschema:"meaning of each value of a row; _change is recent minus earlier, so a negative position_change is a better position"`
+	Rows                 [][]any        `json:"rows,omitempty" jsonschema:"dimension values are untrusted text; a null position means no impression in that period"`
+	MatchingRows         int            `json:"matching_rows,omitempty" jsonschema:"rows that matched before limit"`
+	QueryCoverage        *QueryCoverage `json:"query_coverage,omitempty" jsonschema:"how much of the recent period's traffic the visible queries hold; Google hides rare queries, so the rows never explain the missing part"`
+	EarlierQueryCoverage *QueryCoverage `json:"earlier_query_coverage,omitempty" jsonschema:"the same for the earlier period"`
+	IncompleteFrom       string         `json:"incomplete_from,omitempty" jsonschema:"first day whose numbers may still change"`
+	Notes                []string       `json:"notes,omitempty" jsonschema:"limits of this answer to tell the user about"`
 }
 
 func (o CompareOutput) resultCount() int { return len(o.Rows) }
@@ -190,6 +192,11 @@ func (t toolset) compareAnalytics(ctx context.Context, c searchconsole.Client, i
 		out.Notes = append(out.Notes, noteTruncated+" A row shown in one period only may exist in the other.")
 	}
 
+	if coversQueries(in.Dimensions, in.Filters) && !slices.Contains(in.Dimensions, dimPage) {
+		out.QueryCoverage = periodCoverage(res[reqRows], res[reqTotals])
+		out.EarlierQueryCoverage = periodCoverage(res[reqEarlierRows], res[reqEarlierTotals])
+	}
+
 	rows := in.pick(joinRows(res[reqRows].Rows, res[reqEarlierRows].Rows))
 	out.MatchingRows = len(rows)
 	out.Columns = compareColumns(in.Dimensions, hasPosition)
@@ -243,6 +250,16 @@ func (t toolset) readPeriods(ctx context.Context, c searchconsole.Client, proper
 	}
 
 	return res, nil
+}
+
+// periodCoverage is the coverage of one period, absent when Google gave its
+// maximum of rows: their sum would be too low.
+func periodCoverage(rows, totals searchconsole.AnalyticsResult) *QueryCoverage {
+	if len(rows.Rows) >= searchconsole.MaxRows {
+		return nil
+	}
+
+	return coverageOf(rows.Rows, totals)
 }
 
 func totals(r searchconsole.AnalyticsResult, hasPosition bool) MetricsOutput {
