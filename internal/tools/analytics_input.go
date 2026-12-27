@@ -43,7 +43,7 @@ var (
 		typeGoogleNews: "googleNews", typeWebMultimodal: "webMultimodal",
 	}
 	aggregationNames = map[string]string{
-		"auto": "auto", "page": "byPage", aggregationProperty: "byProperty", "news_showcase_panel": "byNewsShowcasePanel",
+		aggregationAuto: aggregationAuto, aggregationPage: googleAggregationByPage, aggregationProperty: "byProperty", "news_showcase_panel": "byNewsShowcasePanel",
 	}
 )
 
@@ -64,28 +64,38 @@ const (
 	typeDiscover        = "discover"
 	typeGoogleNews      = "google_news"
 	typeWebMultimodal   = "web_multimodal"
+	aggregationAuto     = "auto"
+	aggregationPage     = "page"
 	aggregationProperty = "property"
 	brandedYes          = "branded"
 	brandedNo           = "non_branded"
 )
 
+// msgNoAIQueryData refuses generative_ai with the breakdowns Google lacks for it.
+const msgNoAIQueryData = "generative_ai has no query, search_appearance or branded data: use page, country or device, or group by date"
+
+// searchTypesWithoutQueries are the search types for which Google keeps no
+// query data: asking for it fails with a bare 400.
+var searchTypesWithoutQueries = []string{typeDiscover, typeGoogleNews, typeWebMultimodal}
+
 // Google's values that no input name maps to.
 const (
-	googleScopeAI      = "generativeAi"
-	googleDataAll      = "all"
-	googleDataHourly   = "hourly_all"
-	googleBranded      = "BRANDED"
-	googleNonBranded   = "NON_BRANDED"
-	dataStateFinal     = "final"
-	dataStateAll       = "all"
-	defaultGoogleValue = ""
+	googleScopeAI           = "generativeAi"
+	googleAggregationByPage = "byPage"
+	googleDataAll           = "all"
+	googleDataHourly        = "hourly_all"
+	googleBranded           = "BRANDED"
+	googleNonBranded        = "NON_BRANDED"
+	dataStateFinal          = "final"
+	dataStateAll            = "all"
+	defaultGoogleValue      = ""
 )
 
 // FilterInput keeps the rows whose dimension matches.
 type FilterInput struct {
 	Dimension string `json:"dimension" jsonschema:"query, page, country, device, search_appearance or branded"`
 	Operator  string `json:"operator,omitempty" jsonschema:"equals (default), not_equals, contains, not_contains, regex or not_regex (RE2 syntax)"`
-	Value     string `json:"value" jsonschema:"text to match: country is a 3-letter code (fra, usa), device is desktop, mobile or tablet, branded is branded or non_branded"`
+	Value     string `json:"value" jsonschema:"text to match: country is a 3-letter code (fra, usa), device is desktop, mobile or tablet, branded is branded or non_branded; for several countries or devices use operator regex, such as fra|usa"`
 }
 
 // analyticsSelection is what two analytics tools ask of Google in the same way.
@@ -138,25 +148,49 @@ func (s analyticsSelection) query() (searchconsole.AnalyticsQuery, error) {
 	return q, s.checkCombination()
 }
 
+// uses reports whether a dimension is grouped or filtered on.
+func (s analyticsSelection) uses(dim string) bool {
+	return slices.Contains(s.dimensions, dim) || s.usesFilter(dim)
+}
+
+// usesFilter reports whether a dimension is filtered on.
+func (s analyticsSelection) usesFilter(dim string) bool {
+	return slices.ContainsFunc(s.filters, func(f FilterInput) bool { return f.Dimension == dim })
+}
+
 // checkCombination refuses the combinations Google documents as impossible,
-// with a better text than its "invalid argument".
+// or answers with a bare 400, with a better text than its "invalid argument".
 func (s analyticsSelection) checkCombination() error {
-	filtersOn := func(dim string) bool {
-		return slices.ContainsFunc(s.filters, func(f FilterInput) bool { return f.Dimension == dim })
+	if err := s.checkAggregation(); err != nil {
+		return err
 	}
 
-	if s.aggregation == aggregationProperty {
-		if slices.Contains(s.dimensions, dimPage) || filtersOn(dimPage) {
-			return newInputError("aggregation property cannot be combined with a page dimension or filter: leave aggregation out")
-		}
-
-		if s.searchType == typeDiscover || s.searchType == typeGoogleNews {
-			return newInputError("aggregation property does not exist for discover and google_news: leave aggregation out")
-		}
+	if s.generativeAI && (s.uses(dimQuery) || s.uses(dimAppearance) || s.uses(dimBranded)) {
+		return newInputError(msgNoAIQueryData)
 	}
 
-	if filtersOn(dimBranded) && filtersOn(dimQuery) {
+	if slices.Contains(searchTypesWithoutQueries, s.searchType) && s.uses(dimQuery) {
+		return newInputError(fmt.Sprintf("search_type %s has no query data: use web, image, video or news", s.searchType))
+	}
+
+	if s.usesFilter(dimBranded) && s.usesFilter(dimQuery) {
 		return newInputError("a branded filter cannot be combined with a query filter: send two calls")
+	}
+
+	return nil
+}
+
+func (s analyticsSelection) checkAggregation() error {
+	if s.aggregation != aggregationProperty {
+		return nil
+	}
+
+	if s.uses(dimPage) {
+		return newInputError("aggregation property cannot be combined with a page dimension or filter: leave aggregation out")
+	}
+
+	if s.searchType == typeDiscover || s.searchType == typeGoogleNews {
+		return newInputError("aggregation property does not exist for discover and google_news: leave aggregation out")
 	}
 
 	return nil

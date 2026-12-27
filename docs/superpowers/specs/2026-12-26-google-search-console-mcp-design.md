@@ -18,17 +18,18 @@ Out of scope: rank tracking of other sites, crawling pages, Google Analytics, th
 
 ## 3. Tools
 
-| Tool                       | Kind             | Bound               | Google requests          |
-| -------------------------- | ---------------- | ------------------- | ------------------------ |
-| `list_properties`          | read             |                     | 1                        |
-| `query_search_analytics`   | read             | 1,000 rows per page | 1                        |
-| `compare_search_analytics` | read             | 500 rows            | 2, or 4 with a dimension |
-| `inspect_urls`             | read             | 20 URLs             | 1 per URL                |
-| `list_sitemaps`            | read             | 500 sitemaps        | 1                        |
-| `submit_sitemaps`          | idempotent write | 10                  | 1 per sitemap            |
-| `delete_sitemaps`          | destructive      | 10                  | 1 per sitemap            |
-| `add_properties`           | idempotent write | 10                  | 1 per property           |
-| `delete_properties`        | destructive      | 5                   | 1 per property           |
+| Tool                       | Kind             | Bound               | Google requests                                                            |
+| -------------------------- | ---------------- | ------------------- | -------------------------------------------------------------------------- |
+| `list_properties`          | read             |                     | 1                                                                          |
+| `query_search_analytics`   | read             | 1,000 rows per page | 1, or 2 on the first page of a grouping by query                           |
+| `compare_search_analytics` | read             | 500 rows            | 2, or 4 with a dimension, plus 1 or 2 controls with a filter and no totals |
+| `find_query_overlaps`      | read             | 100 queries         | 1                                                                          |
+| `inspect_urls`             | read             | 20 URLs             | 1 per URL                                                                  |
+| `list_sitemaps`            | read             | 500 sitemaps        | 1                                                                          |
+| `submit_sitemaps`          | idempotent write | 10                  | 1 per sitemap                                                              |
+| `delete_sitemaps`          | destructive      | 10                  | 1 per sitemap                                                              |
+| `add_properties`           | idempotent write | 10                  | 1 per property                                                             |
+| `delete_properties`        | destructive      | 5                   | 1 per property                                                             |
 
 - `compare_search_analytics` exists because the comparison is the question users ask, and joining two large answers in the model's context is slow and wrong.
 - Sorting and metric thresholds run on the server: Google sorts by clicks only.

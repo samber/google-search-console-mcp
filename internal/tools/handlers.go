@@ -30,6 +30,7 @@ func registerTools(srv *mcp.Server, deps Deps) {
 
 	t.registerPropertyTools(srv)
 	t.registerAnalyticsTools(srv)
+	t.registerOverlapsTool(srv)
 	t.registerInspectTool(srv)
 	t.registerSitemapTools(srv)
 }

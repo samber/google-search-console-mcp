@@ -22,6 +22,7 @@ var toolSpecs = map[string]struct{ readOnly, destructive bool }{
 	toolListProperties:   {readOnly: true},
 	toolQueryAnalytics:   {readOnly: true},
 	toolCompareAnalytics: {readOnly: true},
+	toolFindOverlaps:     {readOnly: true},
 	toolInspectURLs:      {readOnly: true},
 	toolListSitemaps:     {readOnly: true},
 	toolAddProperties:    {},
@@ -104,6 +105,7 @@ var validArgs = map[string]map[string]any{
 	toolListProperties:   {},
 	toolQueryAnalytics:   {argProperty: testDomain},
 	toolCompareAnalytics: {argProperty: testDomain},
+	toolFindOverlaps:     {argProperty: testDomain},
 	toolInspectURLs:      {argProperty: testDomain, argURLs: []string{testPage}},
 	toolListSitemaps:     {argProperty: testDomain},
 	toolAddProperties:    {argProperties: []string{testDomain}},
@@ -232,7 +234,7 @@ func TestSitemaps(t *testing.T) {
 	h.client.sitemaps = []searchconsole.Sitemap{
 		{
 			URL: testSitemap, Type: "sitemap", Index: true, LastSubmitted: "2026-12-01T00:00:00Z", Errors: 1, Warnings: 2,
-			Contents: []searchconsole.SitemapContent{{Type: "web", Submitted: 120}, {Type: "image", Submitted: 4}},
+			Contents: []searchconsole.SitemapContent{{Type: typeWeb, Submitted: 120}, {Type: typeImage, Submitted: 4}},
 		},
 		{URL: testPrefix + "b.xml", Pending: true},
 	}
@@ -243,7 +245,7 @@ func TestSitemaps(t *testing.T) {
 
 	want := []SitemapOutput{{
 		Sitemap: testSitemap, Type: "sitemap", Index: true, LastSubmitted: "2026-12-01T00:00:00Z", Errors: 1, Warnings: 2,
-		SubmittedURLs: map[string]int64{"web": 120, "image": 4},
+		SubmittedURLs: map[string]int64{"web": 120, typeImage: 4},
 	}}
 	if !reflect.DeepEqual(out.Sitemaps, want) || out.Total != 2 {
 		t.Errorf("list_sitemaps = %+v, want %+v of 2", out, want)

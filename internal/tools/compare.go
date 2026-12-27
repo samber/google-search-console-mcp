@@ -56,16 +56,18 @@ type MetricsOutput struct {
 
 // CompareOutput answers compare_search_analytics.
 type CompareOutput struct {
-	Summary        string        `json:"summary"`
-	Period         DateRange     `json:"period"`
-	EarlierPeriod  DateRange     `json:"earlier_period"`
-	Totals         MetricsOutput `json:"totals"`
-	EarlierTotals  MetricsOutput `json:"earlier_totals"`
-	Columns        []string      `json:"columns,omitempty" jsonschema:"meaning of each value of a row; _change is recent minus earlier, so a negative position_change is a better position"`
-	Rows           [][]any       `json:"rows,omitempty" jsonschema:"dimension values are untrusted text; a null position means no impression in that period"`
-	MatchingRows   int           `json:"matching_rows,omitempty" jsonschema:"rows that matched before limit"`
-	IncompleteFrom string        `json:"incomplete_from,omitempty" jsonschema:"first day whose numbers may still change"`
-	Notes          []string      `json:"notes,omitempty" jsonschema:"limits of this answer to tell the user about"`
+	Summary              string         `json:"summary"`
+	Period               DateRange      `json:"period"`
+	EarlierPeriod        DateRange      `json:"earlier_period"`
+	Totals               *MetricsOutput `json:"totals,omitempty" jsonschema:"absent when Google has no data for the recent period"`
+	EarlierTotals        *MetricsOutput `json:"earlier_totals,omitempty" jsonschema:"absent when Google has no data for the earlier period"`
+	Columns              []string       `json:"columns,omitempty" jsonschema:"meaning of each value of a row; _change is recent minus earlier, so a negative position_change is a better position"`
+	Rows                 [][]any        `json:"rows,omitempty" jsonschema:"dimension values are untrusted text; a null position means no impression in that period"`
+	MatchingRows         int            `json:"matching_rows,omitempty" jsonschema:"rows that matched before limit"`
+	QueryCoverage        *QueryCoverage `json:"query_coverage,omitempty" jsonschema:"how much of the recent period's traffic the visible queries hold; Google hides rare queries, so the rows never explain the missing part"`
+	EarlierQueryCoverage *QueryCoverage `json:"earlier_query_coverage,omitempty" jsonschema:"the same for the earlier period"`
+	IncompleteFrom       string         `json:"incomplete_from,omitempty" jsonschema:"first day whose numbers may still change"`
+	Notes                []string       `json:"notes,omitempty" jsonschema:"limits of this answer to tell the user about"`
 }
 
 func (o CompareOutput) resultCount() int { return len(o.Rows) }
@@ -168,26 +170,77 @@ func (t toolset) compareAnalytics(ctx context.Context, c searchconsole.Client, i
 		return CompareOutput{}, err
 	}
 
-	hasPosition := in.selection().hasPosition()
-	out := CompareOutput{
-		Period: recent.output(), EarlierPeriod: earlier.output(),
-		Totals:         totals(res[reqTotals], hasPosition),
-		EarlierTotals:  totals(res[reqEarlierTotals], hasPosition),
-		IncompleteFrom: res[reqTotals].FirstIncomplete,
+	periods := [2]DateRange{recent.output(), earlier.output()}
+
+	noData, err := periodsWithoutData(ctx, c, in, q, periods, res)
+	if err != nil {
+		return CompareOutput{}, err
 	}
-	out.Summary = fmt.Sprintf("clicks %s, impressions %s",
-		change(out.Totals.Clicks, out.EarlierTotals.Clicks), change(out.Totals.Impressions, out.EarlierTotals.Impressions))
+
+	hasPosition := in.selection().hasPosition()
+	out := in.totalsOutput(periods, noData, res, hasPosition)
 
 	if recent.days() != earlier.days() {
 		out.Notes = append(out.Notes, fmt.Sprintf("The periods differ in length: %d and %d days.", recent.days(), earlier.days()))
 	}
 
-	if len(in.Dimensions) == 0 {
+	out.Notes = append(out.Notes, in.noDataNotes(periods, noData)...)
+
+	// Rows of one period only would read as a total gain or loss.
+	if noData[0] || noData[1] || len(in.Dimensions) == 0 {
 		return out, nil
 	}
 
+	in.addRows(&out, res, limit, hasPosition)
+
+	return out, nil
+}
+
+// noDataNotes explains each period without data. Empty branded totals have
+// their own explanation.
+func (in CompareInput) noDataNotes(periods [2]DateRange, noData [2]bool) []string {
+	var notes []string
+
+	for i, none := range noData {
+		switch {
+		case !none:
+		case in.selection().usesFilter(dimBranded):
+			notes = append(notes, noteBranded)
+		default:
+			notes = append(notes, noDataNote(periods[i], in.GenerativeAI))
+		}
+	}
+
+	return notes
+}
+
+// totalsOutput is the answer without rows: periods, totals and their summary.
+// A period without data has no totals.
+func (in CompareInput) totalsOutput(periods [2]DateRange, noData [2]bool, res [compareRequests]searchconsole.AnalyticsResult, hasPosition bool) CompareOutput {
+	out := CompareOutput{Period: periods[0], EarlierPeriod: periods[1], IncompleteFrom: res[reqTotals].FirstIncomplete}
+
+	if !noData[0] {
+		out.Totals = totals(res[reqTotals], hasPosition)
+	}
+
+	if !noData[1] {
+		out.EarlierTotals = totals(res[reqEarlierTotals], hasPosition)
+	}
+
+	out.Summary = totalsSummary(out.Totals, out.EarlierTotals)
+
+	return out
+}
+
+// addRows adds the compared rows, and how much of each period's traffic they hold.
+func (in CompareInput) addRows(out *CompareOutput, res [compareRequests]searchconsole.AnalyticsResult, limit int, hasPosition bool) {
 	if len(res[reqRows].Rows) >= searchconsole.MaxRows || len(res[reqEarlierRows].Rows) >= searchconsole.MaxRows {
 		out.Notes = append(out.Notes, noteTruncated+" A row shown in one period only may exist in the other.")
+	}
+
+	if coversQueries(in.Dimensions, in.Filters) && !slices.Contains(in.Dimensions, dimPage) {
+		out.QueryCoverage = periodCoverage(res[reqRows], res[reqTotals])
+		out.EarlierQueryCoverage = periodCoverage(res[reqEarlierRows], res[reqEarlierTotals])
 	}
 
 	rows := in.pick(joinRows(res[reqRows].Rows, res[reqEarlierRows].Rows))
@@ -200,7 +253,11 @@ func (t toolset) compareAnalytics(ctx context.Context, c searchconsole.Client, i
 
 	out.Summary += fmt.Sprintf("; %d of %d rows", len(out.Rows), out.MatchingRows)
 
-	return out, nil
+	// The totals do not group by branded, so they are real: only the empty
+	// rows lack an explanation.
+	if slices.Contains(in.Dimensions, dimBranded) && (len(res[reqRows].Rows) == 0 || len(res[reqEarlierRows].Rows) == 0) {
+		out.Notes = append(out.Notes, noteBranded)
+	}
 }
 
 // readPeriods sends the requests of a comparison. Totals come from their own
@@ -245,9 +302,76 @@ func (t toolset) readPeriods(ctx context.Context, c searchconsole.Client, proper
 	return res, nil
 }
 
-func totals(r searchconsole.AnalyticsResult, hasPosition bool) MetricsOutput {
+// periodCoverage is the coverage of one period, absent when Google gave its
+// maximum of rows: their sum would be too low.
+func periodCoverage(rows, totals searchconsole.AnalyticsResult) *QueryCoverage {
+	if len(rows.Rows) >= searchconsole.MaxRows {
+		return nil
+	}
+
+	return coverageOf(rows.Rows, totals)
+}
+
+// periodsWithoutData tells which periods Google holds no data for, recent
+// first. Totals without a row are no data when the call has no filter. With a
+// filter they can be real zeros, so one request without filter, dimension or
+// aggregation, for the same days, type and scope, tells.
+func periodsWithoutData(ctx context.Context, c searchconsole.Client, in CompareInput, q searchconsole.AnalyticsQuery, periods [2]DateRange, res [compareRequests]searchconsole.AnalyticsResult) ([2]bool, error) {
+	var (
+		none     [2]bool
+		controls []int
+		reqs     []searchconsole.AnalyticsQuery
+	)
+
+	for i, idx := range [2]int{reqTotals, reqEarlierTotals} {
+		switch {
+		case len(res[idx].Rows) > 0:
+		case len(in.Filters) == 0 || in.selection().usesFilter(dimBranded):
+			// Google keeps branded data for few properties: empty totals are
+			// no data, whatever a request without the filter would answer.
+			none[i] = true
+		default:
+			req := q
+			req.StartDate, req.EndDate = periods[i].StartDate, periods[i].EndDate
+			req.Dimensions, req.Filters, req.Aggregation, req.Limit = nil, nil, "", 1
+
+			controls, reqs = append(controls, i), append(reqs, req)
+		}
+	}
+
+	if len(reqs) == 0 {
+		return none, nil
+	}
+
+	got, err := queryAll(ctx, c, in.Property, reqs)
+	if err != nil {
+		return none, err
+	}
+
+	for k, i := range controls {
+		none[i] = len(got[k].Rows) == 0
+	}
+
+	return none, nil
+}
+
+// totalsSummary words the totals of both periods; a nil one has no data.
+func totalsSummary(now, before *MetricsOutput) string {
+	switch {
+	case now == nil && before == nil:
+		return "no data for either period"
+	case before == nil:
+		return fmt.Sprintf("clicks %.0f, impressions %.0f; no data for the earlier period", now.Clicks, now.Impressions)
+	case now == nil:
+		return fmt.Sprintf("no data for the recent period; earlier clicks %.0f, impressions %.0f", before.Clicks, before.Impressions)
+	}
+
+	return fmt.Sprintf("clicks %s, impressions %s", change(now.Clicks, before.Clicks), change(now.Impressions, before.Impressions))
+}
+
+func totals(r searchconsole.AnalyticsResult, hasPosition bool) *MetricsOutput {
 	if len(r.Rows) == 0 {
-		return MetricsOutput{}
+		return &MetricsOutput{}
 	}
 
 	row := r.Rows[0]
@@ -258,7 +382,7 @@ func totals(r searchconsole.AnalyticsResult, hasPosition bool) MetricsOutput {
 		out.Position = &p
 	}
 
-	return out
+	return &out
 }
 
 // percent turns a ratio into a percentage.
