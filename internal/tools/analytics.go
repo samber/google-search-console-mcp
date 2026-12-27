@@ -32,6 +32,9 @@ const (
 	maxCursorLen = 512
 	// digestLen is how many bytes of the arguments' digest a cursor carries.
 	digestLen = 8
+	// minDatedDimensions is the dimension count from which Google no longer
+	// returns the rows of a date or hour grouping in day order.
+	minDatedDimensions = 2
 	// ctrDigits and positionDigits round the ratios Google returns with 17
 	// digits: more would only cost the assistant tokens.
 	ctrDigits      = 4
@@ -117,7 +120,20 @@ func (in QueryAnalyticsInput) selection() analyticsSelection {
 // local reports whether the call sorts or filters rows in a way Google does
 // not offer, so this server must read them all first.
 func (in QueryAnalyticsInput) local() bool {
-	return in.OrderBy != "" || in.MinImpressions != 0 || in.MaxCTR != 0 || in.MinPosition != 0 || in.MaxPosition != 0
+	return in.OrderBy != "" || in.MinImpressions != 0 || in.MaxCTR != 0 || in.MinPosition != 0 || in.MaxPosition != 0 ||
+		in.chronological() >= 0
+}
+
+// chronological returns the position of the date or hour among the
+// dimensions when the rows must be put in day order here, else -1. Google sorts
+// by day only when the day is the sole dimension: with another one it sorts by
+// clicks, against the order the schema promises.
+func (in QueryAnalyticsInput) chronological() int {
+	if in.OrderBy != "" || len(in.Dimensions) < minDatedDimensions {
+		return -1
+	}
+
+	return slices.IndexFunc(in.Dimensions, func(d string) bool { return d == dimDate || d == dimHour })
 }
 
 func (t toolset) queryAnalytics(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInput) (AnalyticsOutput, error) {
@@ -276,6 +292,8 @@ func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInpu
 	rows := slices.DeleteFunc(res.Rows, func(r searchconsole.AnalyticsRow) bool { return !in.keeps(r) })
 	if in.OrderBy != "" {
 		sortRows(rows, in.OrderBy, in.Ascending)
+	} else if i := in.chronological(); i >= 0 {
+		sortChronologically(rows, i)
 	}
 
 	start := min(offset, len(rows))
@@ -307,6 +325,20 @@ func sortRows(rows []searchconsole.AnalyticsRow, metric string, ascending bool) 
 		}
 
 		return cmp.Or(byMetric, cmp.Compare(b.Impressions, a.Impressions), slices.Compare(a.Keys, b.Keys))
+	})
+}
+
+// sortChronologically orders rows by the day or hour held in key i, oldest
+// first, then by clicks and impressions, then by their keys, so pages never
+// overlap. Days and hours are ISO 8601 text: they sort as text.
+func sortChronologically(rows []searchconsole.AnalyticsRow, i int) {
+	slices.SortFunc(rows, func(a, b searchconsole.AnalyticsRow) int {
+		return cmp.Or(
+			cmp.Compare(a.Keys[i], b.Keys[i]),
+			cmp.Compare(b.Clicks, a.Clicks),
+			cmp.Compare(b.Impressions, a.Impressions),
+			slices.Compare(a.Keys, b.Keys),
+		)
 	})
 }
 

@@ -541,3 +541,100 @@ func TestCompareAnalytics_RefusesImpossibleCombinations(t *testing.T) {
 		})
 	}
 }
+
+// TestQueryAnalytics_DatedRowsAreChronological: with date and another
+// dimension Google sorts by clicks, but the schema promises oldest first.
+func TestQueryAnalytics_DatedRowsAreChronological(t *testing.T) {
+	t.Parallel()
+
+	// In Google's order: clicks, then whatever. Two rows tie on date and clicks.
+	byClicks := []searchconsole.AnalyticsRow{
+		row(9, 100, 1, "2026-12-02", "mobile"),
+		row(8, 100, 1, "2026-12-01", "mobile"),
+		row(8, 90, 1, "2026-12-03", "desktop"),
+		row(7, 50, 1, "2026-12-01", "tablet"),
+		row(7, 80, 1, "2026-12-01", "desktop"),
+		row(7, 80, 1, "2026-12-01", "bot"),
+		row(1, 10, 1, "2026-12-02", "desktop"),
+	}
+	// Date first, then clicks, impressions, then the keys.
+	want := []string{
+		"2026-12-01 mobile", "2026-12-01 bot", "2026-12-01 desktop", "2026-12-01 tablet",
+		"2026-12-02 mobile", "2026-12-02 desktop", "2026-12-03 desktop",
+	}
+
+	for name, tc := range map[string]struct {
+		dims []string
+		want []string
+	}{
+		"date first": {[]string{dimDate, dimDevice}, want},
+		// The position of date among the dimensions does not matter.
+		"date last": {[]string{dimDevice, dimDate}, []string{
+			"mobile 2026-12-01", "bot 2026-12-01", "desktop 2026-12-01", "tablet 2026-12-01",
+			"mobile 2026-12-02", "desktop 2026-12-02", "desktop 2026-12-03",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Rows reach this server with their keys in the order of the dimensions.
+			rows := make([]searchconsole.AnalyticsRow, 0, len(byClicks))
+
+			for _, r := range byClicks {
+				r.Keys = slices.Clone(r.Keys)
+				if tc.dims[0] == dimDevice {
+					r.Keys[0], r.Keys[1] = r.Keys[1], r.Keys[0]
+				}
+
+				rows = append(rows, r)
+			}
+
+			h := newHarness(t)
+			h.client.analytics = pagedRows(rows)
+
+			// Each row must come out once, in order, across the pages of the cursor.
+			var got []string
+
+			args := map[string]any{argProperty: testDomain, argDimensions: tc.dims, argLimit: 3}
+
+			for pages := 0; ; pages++ {
+				var out AnalyticsOutput
+
+				h.ok(toolQueryAnalytics, args, &out)
+
+				for _, r := range out.Rows {
+					got = append(got, fmt.Sprint(r[0], " ", r[1]))
+				}
+
+				if out.NextCursor == "" {
+					break
+				}
+
+				if pages > 10 {
+					t.Fatal("the cursor never ends")
+				}
+
+				args["cursor"] = out.NextCursor
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestQueryAnalytics_DateAloneKeepsGoogleOrder: Google sorts these rows, so
+// the server leaves them and pages through Google.
+func TestQueryAnalytics_DateAloneKeepsGoogleOrder(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.client.analytics = pagedRows([]searchconsole.AnalyticsRow{row(1, 1, 1, "2026-12-01"), row(2, 1, 1, "2026-12-02")})
+
+	h.ok(toolQueryAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimDate}, argLimit: 1}, nil)
+
+	if got := h.client.sentQueries(); len(got) != 1 || got[0].Limit != 2 {
+		t.Errorf("queries = %+v, want 1 paged request of 2 rows", got)
+	}
+}
