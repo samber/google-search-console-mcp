@@ -441,9 +441,9 @@ func resultText(res *mcp.CallToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
-// jsonText returns the text block of a successful result: the serialized
+// contentJSON returns the text block of a successful result: the serialized
 // structured output.
-func jsonText(res *mcp.CallToolResult) string {
+func contentJSON(res *mcp.CallToolResult) string {
 	if len(res.Content) == 0 {
 		return ""
 	}
@@ -467,8 +467,8 @@ func requireSerializedOutput(t *testing.T, name string, res *mcp.CallToolResult)
 	}
 
 	var fromText, fromStructured any
-	if err := json.Unmarshal([]byte(jsonText(res)), &fromText); err != nil {
-		t.Fatalf("%s: content JSON %q: %v", name, jsonText(res), err)
+	if err := json.Unmarshal([]byte(contentJSON(res)), &fromText); err != nil {
+		t.Fatalf("%s: content JSON %q: %v", name, contentJSON(res), err)
 	}
 
 	raw, err := json.Marshal(res.StructuredContent)
@@ -481,6 +481,6 @@ func requireSerializedOutput(t *testing.T, name string, res *mcp.CallToolResult)
 	}
 
 	if !reflect.DeepEqual(fromText, fromStructured) {
-		t.Errorf("%s: content JSON %s differs from structured content %s", name, jsonText(res), raw)
+		t.Errorf("%s: content JSON %s differs from structured content %s", name, contentJSON(res), raw)
 	}
 }

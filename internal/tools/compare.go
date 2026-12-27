@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -51,7 +52,24 @@ type MetricsOutput struct {
 	Clicks      float64  `json:"clicks"`
 	Impressions float64  `json:"impressions"`
 	CTR         float64  `json:"ctr" jsonschema:"ratio, 0.05 is 5%"`
-	Position    *float64 `json:"position,omitempty" jsonschema:"average, 1 is the top; absent without impressions, and for discover, google_news and generative_ai"`
+	Position    *float64 `json:"position,omitempty" jsonschema:"average, 1 is the top; null without impressions, absent for discover, google_news and generative_ai"`
+	// hasPosition tells whether Google measures a position for these results.
+	hasPosition bool
+}
+
+// MarshalJSON writes a missing position as null where Google measures one, and
+// leaves it out where it does not: no struct tag can say both.
+func (m MetricsOutput) MarshalJSON() ([]byte, error) {
+	type plain MetricsOutput
+
+	if !m.hasPosition {
+		return json.Marshal(plain(m))
+	}
+
+	return json.Marshal(struct {
+		plain
+		Position *float64 `json:"position"`
+	}{plain(m), m.Position})
 }
 
 // CompareOutput answers compare_search_analytics.
@@ -228,6 +246,9 @@ func (in CompareInput) totalsOutput(periods [2]DateRange, noData [2]bool, res [c
 	}
 
 	out.Summary = totalsSummary(out.Totals, out.EarlierTotals)
+	if impressionsOf(out.Totals) > 0 && impressionsOf(out.EarlierTotals) == 0 {
+		out.Notes = append(out.Notes, noteNoHistory)
+	}
 
 	return out
 }
@@ -249,6 +270,10 @@ func (in CompareInput) addRows(out *CompareOutput, res [compareRequests]searchco
 
 	for _, r := range rows[:min(limit, len(rows))] {
 		out.Rows = append(out.Rows, r.values(hasPosition))
+	}
+
+	if hasPosition && len(out.Rows) > 0 {
+		out.Notes = append(out.Notes, notePositionChange)
 	}
 
 	out.Summary += fmt.Sprintf("; %d of %d rows", len(out.Rows), out.MatchingRows)
@@ -355,13 +380,30 @@ func periodsWithoutData(ctx context.Context, c searchconsole.Client, in CompareI
 	return none, nil
 }
 
+// noteNoHistory stops a comparison with nothing from reading as growth.
+const noteNoHistory = "The earlier period has no impressions: the property may not have existed or been verified then. " +
+	"Do not report this as growth."
+
+// notePositionChange tells the sign apart from that of clicks, where positive
+// is better.
+const notePositionChange = "position_change is recent minus earlier: negative is better."
+
+// impressionsOf is the impressions of a period, 0 for one without data.
+func impressionsOf(m *MetricsOutput) float64 {
+	if m == nil {
+		return 0
+	}
+
+	return m.Impressions
+}
+
 // totalsSummary words the totals of both periods; a nil one has no data.
 func totalsSummary(now, before *MetricsOutput) string {
 	switch {
-	case now == nil && before == nil:
-		return "no data for either period"
-	case before == nil:
-		return fmt.Sprintf("clicks %.0f, impressions %.0f; no data for the earlier period", now.Clicks, now.Impressions)
+	case impressionsOf(now) == 0 && impressionsOf(before) == 0:
+		return "no data in either period"
+	case impressionsOf(before) == 0:
+		return fmt.Sprintf("no data for the earlier period; clicks %.0f, impressions %.0f", now.Clicks, now.Impressions)
 	case now == nil:
 		return fmt.Sprintf("no data for the recent period; earlier clicks %.0f, impressions %.0f", before.Clicks, before.Impressions)
 	}
@@ -371,11 +413,11 @@ func totalsSummary(now, before *MetricsOutput) string {
 
 func totals(r searchconsole.AnalyticsResult, hasPosition bool) *MetricsOutput {
 	if len(r.Rows) == 0 {
-		return &MetricsOutput{}
+		return &MetricsOutput{hasPosition: hasPosition}
 	}
 
 	row := r.Rows[0]
-	out := MetricsOutput{Clicks: row.Clicks, Impressions: row.Impressions, CTR: round(row.CTR, ctrDigits)}
+	out := MetricsOutput{Clicks: row.Clicks, Impressions: row.Impressions, CTR: round(row.CTR, ctrDigits), hasPosition: hasPosition}
 
 	if hasPosition && row.Impressions > 0 {
 		p := round(row.Position, positionDigits)
@@ -399,9 +441,8 @@ func change(now, before float64) string {
 
 // comparedRow is one row of both periods; a period without it is all zeros.
 type comparedRow struct {
-	keys          []string
-	now, before   searchconsole.AnalyticsRow
-	inNow, inPast bool
+	keys        []string
+	now, before searchconsole.AnalyticsRow
 }
 
 // keySeparator joins the dimension values of a row into one map key: a NUL
@@ -415,17 +456,17 @@ func joinRows(now, before []searchconsole.AnalyticsRow) []comparedRow {
 	for _, r := range now {
 		index[strings.Join(r.Keys, keySeparator)] = len(out)
 
-		out = append(out, comparedRow{keys: r.Keys, now: r, inNow: true})
+		out = append(out, comparedRow{keys: r.Keys, now: r})
 	}
 
 	for _, r := range before {
 		if i, ok := index[strings.Join(r.Keys, keySeparator)]; ok {
-			out[i].before, out[i].inPast = r, true
+			out[i].before = r
 
 			continue
 		}
 
-		out = append(out, comparedRow{keys: r.Keys, before: r, inPast: true})
+		out = append(out, comparedRow{keys: r.Keys, before: r})
 	}
 
 	return out
@@ -453,7 +494,7 @@ func (in CompareInput) pick(rows []comparedRow) []comparedRow {
 		switch {
 		case r.now.Impressions < in.MinImpressions && r.before.Impressions < in.MinImpressions:
 			return true
-		case metric == metricPosition && (!r.inNow || !r.inPast):
+		case metric == metricPosition && (noPosition(r.now) == 1 || noPosition(r.before) == 1):
 			// A position in one period only is not a change of position.
 			return true
 		case in.Show == showGains:
@@ -505,17 +546,11 @@ func (r comparedRow) values(hasPosition bool) []any {
 		return out
 	}
 
-	// nil is a period without the row, where a position has no meaning.
-	var now, before, delta any
-	if r.inNow {
-		now = round(r.now.Position, positionDigits)
-	}
+	// A period without the row, or without impressions, has no position.
+	now, before := position(r.now), position(r.before)
 
-	if r.inPast {
-		before = round(r.before.Position, positionDigits)
-	}
-
-	if r.inNow && r.inPast {
+	var delta any
+	if now != nil && before != nil {
 		delta = round(r.delta(metricPosition), positionDigits)
 	}
 

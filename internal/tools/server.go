@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -496,12 +497,28 @@ func runTool[In, Out any](ctx context.Context, deps Deps, userID string, write b
 	// also return its serialized JSON in a TextContent block). Setting
 	// Content here keeps the result independent of the SDK's default
 	// fallback, which only applies while Content is nil.
-	data, err := json.Marshal(out)
+	text, err := jsonText(out)
 	if err != nil {
 		return nil, zero, &toolError{msg: msgInternal, cause: err}
 	}
 
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, out, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, out, nil
+}
+
+// jsonText encodes v as the text a model reads: &, < and > stay literal, so
+// URLs arrive as they are. json.Marshal would write them as \u escapes.
+func jsonText(v any) (string, error) {
+	var b strings.Builder
+
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+
+	if err := enc.Encode(v); err != nil {
+		return "", err
+	}
+
+	// Encode ends the value with a newline.
+	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
 // errNoUser is the logged cause of a call that reached a tool without an

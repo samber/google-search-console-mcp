@@ -78,7 +78,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 	h := newHarness(t)
 	h.ok(toolQueryAnalytics, map[string]any{
 		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
-		argDimensions: []string{dimQuery, dimAppearance},
+		argDimensions: []string{dimQuery, dimCountry},
 		argFilters: []map[string]any{
 			{argDimension: dimCountry, argValue: "FRA"},
 			{argDimension: dimDevice, argOperator: "not_equals", argValue: "mobile"},
@@ -89,7 +89,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
-		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, "searchAppearance"},
+		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, dimCountry},
 		Filters: []searchconsole.Filter{
 			{Dimension: "country", Operator: "equals", Expression: "fra"},
 			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},
@@ -198,10 +198,10 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		"news app, filter":   {map[string]any{argSearchType: typeGoogleNews, argFilters: filter(dimQuery, opEquals, "a")}, "search_type google_news has no query data"},
 		"multimodal, query":  {map[string]any{argSearchType: typeWebMultimodal, argDimensions: []string{dimQuery}}, "search_type web_multimodal has no query data"},
 		"order":              {map[string]any{argOrderBy: "revenue"}, "order_by must be"},
-		"ascending alone":    {map[string]any{"ascending": true}, "ascending needs order_by"},
+		"ascending alone":    {map[string]any{argAscending: true}, "ascending needs order_by"},
 		"ctr in percent":     {map[string]any{"max_ctr": 2}, "ratio"},
-		"positions reversed": {map[string]any{"min_position": 20, "max_position": 5}, "max_position"},
-		"position, discover": {map[string]any{"min_position": 5, argSearchType: typeDiscover}, "no position"},
+		"positions reversed": {map[string]any{argMinPosition: 20, argMaxPosition: 5}, argMaxPosition},
+		"position, discover": {map[string]any{argMinPosition: 5, argSearchType: typeDiscover}, "no position"},
 		"limit":              {map[string]any{argLimit: maxAnalyticsLimit + 1}, "limit must be"},
 		"cursor":             {map[string]any{"cursor": "nope"}, "cursor is not valid"},
 	}
@@ -377,7 +377,7 @@ func TestAnalytics_SaysWhenRowsAreMissing(t *testing.T) {
 
 	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}, &cmpOut)
 
-	if len(cmpOut.Notes) != 1 || !strings.HasPrefix(cmpOut.Notes[0], noteTruncated) {
+	if len(cmpOut.Notes) != 2 || !strings.HasPrefix(cmpOut.Notes[0], noteTruncated) {
 		t.Errorf("compare notes = %v, want the truncation", cmpOut.Notes)
 	}
 }

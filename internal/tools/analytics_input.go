@@ -169,6 +169,10 @@ func (s analyticsSelection) checkCombination() error {
 		return newInputError(msgNoAIQueryData)
 	}
 
+	if slices.Contains(s.dimensions, dimAppearance) && len(s.dimensions) > 1 {
+		return newInputError("search_appearance must be the only dimension")
+	}
+
 	if slices.Contains(searchTypesWithoutQueries, s.searchType) && s.uses(dimQuery) {
 		return newInputError(fmt.Sprintf("search_type %s has no query data: use web, image, video or news", s.searchType))
 	}
