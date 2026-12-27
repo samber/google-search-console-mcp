@@ -53,8 +53,8 @@ func TestPosition_NullWithoutImpressions(t *testing.T) {
 
 		res := h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}, &out)
 
-		if n := strings.Count(jsonText(res), `"position":null`); n != 2 {
-			t.Errorf("%d null positions in the totals, want 2: %s", n, jsonText(res))
+		if n := strings.Count(contentJSON(res), `"position":null`); n != 2 {
+			t.Errorf("%d null positions in the totals, want 2: %s", n, contentJSON(res))
 		}
 
 		if want := [][]any{{"alpha", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, nil, nil, nil}}; !reflect.DeepEqual(out.Rows, want) {
@@ -71,8 +71,8 @@ func TestPosition_NullWithoutImpressions(t *testing.T) {
 		res := h.ok(toolCompareAnalytics, filteredArgs(), nil)
 
 		// Image search has positions: they are null, not left out.
-		if n := strings.Count(jsonText(res), `"position":null`); n != 2 {
-			t.Errorf("%d null positions, want 2: %s", n, jsonText(res))
+		if n := strings.Count(contentJSON(res), `"position":null`); n != 2 {
+			t.Errorf("%d null positions, want 2: %s", n, contentJSON(res))
 		}
 	})
 }
