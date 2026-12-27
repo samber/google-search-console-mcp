@@ -17,8 +17,10 @@ const (
 	testDay     = "2026-12-01"
 	testPastDay = "2026-11-01"
 	// queryFell and queryGrew are the queries that moved between two periods.
-	queryFell         = "fell"
-	queryGrew         = "grew"
+	queryFell = "fell"
+	queryGrew = "grew"
+	// testCountry is a country code the tests filter on.
+	testCountry       = "fra"
 	argGenerativeAI   = "generative_ai"
 	argMinImpressions = "min_impressions"
 	// typeImage is a search type that is only a value here.

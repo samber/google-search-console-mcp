@@ -184,11 +184,7 @@ func (t toolset) compareAnalytics(ctx context.Context, c searchconsole.Client, i
 		out.Notes = append(out.Notes, fmt.Sprintf("The periods differ in length: %d and %d days.", recent.days(), earlier.days()))
 	}
 
-	for i, none := range noData {
-		if none {
-			out.Notes = append(out.Notes, noDataNote(periods[i], in.GenerativeAI))
-		}
-	}
+	out.Notes = append(out.Notes, in.noDataNotes(periods, noData)...)
 
 	// Rows of one period only would read as a total gain or loss.
 	if noData[0] || noData[1] || len(in.Dimensions) == 0 {
@@ -198,6 +194,24 @@ func (t toolset) compareAnalytics(ctx context.Context, c searchconsole.Client, i
 	in.addRows(&out, res, limit, hasPosition)
 
 	return out, nil
+}
+
+// noDataNotes explains each period without data. Empty branded totals have
+// their own explanation.
+func (in CompareInput) noDataNotes(periods [2]DateRange, noData [2]bool) []string {
+	var notes []string
+
+	for i, none := range noData {
+		switch {
+		case !none:
+		case in.selection().usesFilter(dimBranded):
+			notes = append(notes, noteBranded)
+		default:
+			notes = append(notes, noDataNote(periods[i], in.GenerativeAI))
+		}
+	}
+
+	return notes
 }
 
 // totalsOutput is the answer without rows: periods, totals and their summary.
@@ -238,6 +252,12 @@ func (in CompareInput) addRows(out *CompareOutput, res [compareRequests]searchco
 	}
 
 	out.Summary += fmt.Sprintf("; %d of %d rows", len(out.Rows), out.MatchingRows)
+
+	// The totals do not group by branded, so they are real: only the empty
+	// rows lack an explanation.
+	if slices.Contains(in.Dimensions, dimBranded) && (len(res[reqRows].Rows) == 0 || len(res[reqEarlierRows].Rows) == 0) {
+		out.Notes = append(out.Notes, noteBranded)
+	}
 }
 
 // readPeriods sends the requests of a comparison. Totals come from their own
@@ -306,7 +326,9 @@ func periodsWithoutData(ctx context.Context, c searchconsole.Client, in CompareI
 	for i, idx := range [2]int{reqTotals, reqEarlierTotals} {
 		switch {
 		case len(res[idx].Rows) > 0:
-		case len(in.Filters) == 0:
+		case len(in.Filters) == 0 || in.selection().usesFilter(dimBranded):
+			// Google keeps branded data for few properties: empty totals are
+			// no data, whatever a request without the filter would answer.
 			none[i] = true
 		default:
 			req := q

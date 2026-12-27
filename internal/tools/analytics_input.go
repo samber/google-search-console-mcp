@@ -150,8 +150,12 @@ func (s analyticsSelection) query() (searchconsole.AnalyticsQuery, error) {
 
 // uses reports whether a dimension is grouped or filtered on.
 func (s analyticsSelection) uses(dim string) bool {
-	return slices.Contains(s.dimensions, dim) ||
-		slices.ContainsFunc(s.filters, func(f FilterInput) bool { return f.Dimension == dim })
+	return slices.Contains(s.dimensions, dim) || s.usesFilter(dim)
+}
+
+// usesFilter reports whether a dimension is filtered on.
+func (s analyticsSelection) usesFilter(dim string) bool {
+	return slices.ContainsFunc(s.filters, func(f FilterInput) bool { return f.Dimension == dim })
 }
 
 // checkCombination refuses the combinations Google documents as impossible,
@@ -169,11 +173,7 @@ func (s analyticsSelection) checkCombination() error {
 		return newInputError(fmt.Sprintf("search_type %s has no query data: use web, image, video or news", s.searchType))
 	}
 
-	filtersOn := func(dim string) bool {
-		return slices.ContainsFunc(s.filters, func(f FilterInput) bool { return f.Dimension == dim })
-	}
-
-	if filtersOn(dimBranded) && filtersOn(dimQuery) {
+	if s.usesFilter(dimBranded) && s.usesFilter(dimQuery) {
 		return newInputError("a branded filter cannot be combined with a query filter: send two calls")
 	}
 

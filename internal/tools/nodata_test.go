@@ -163,7 +163,7 @@ func filteredZeros(hasData func(start string) bool) func(searchconsole.Analytics
 
 func filteredArgs() map[string]any {
 	return map[string]any{
-		argProperty: testDomain, argFilters: []map[string]any{{argDimension: dimCountry, argValue: "fra"}},
+		argProperty: testDomain, argFilters: []map[string]any{{argDimension: dimCountry, argValue: testCountry}},
 		argSearchType: typeImage, argCompareWith: compareWithYear,
 	}
 }
@@ -239,7 +239,7 @@ func TestQueryAnalytics_NoDataNote(t *testing.T) {
 		"no data":       {map[string]any{argDimensions: []string{dimDate}}, []string{dayNote}},
 		"totals":        {map[string]any{}, []string{dayNote}},
 		"by query":      {map[string]any{argDimensions: []string{dimQuery}}, []string{dayNote}},
-		"with a filter": {map[string]any{argFilters: []map[string]any{{argDimension: dimCountry, argValue: "fra"}}}, nil},
+		"with a filter": {map[string]any{argFilters: []map[string]any{{argDimension: dimCountry, argValue: testCountry}}}, nil},
 		"generative ai": {map[string]any{argGenerativeAI: true}, []string{dayNote + " Generative AI data starts on 2026-05-18."}},
 	} {
 		t.Run(name, func(t *testing.T) {

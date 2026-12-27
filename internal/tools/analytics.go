@@ -188,11 +188,7 @@ func (t toolset) queryAnalytics(ctx context.Context, c searchconsole.Client, in 
 		out.Rows = append(out.Rows, rowValues(r, hasPosition))
 	}
 
-	// Nothing from Google, with no filter that could explain it, on the first
-	// page: no data. Rows removed by thresholds are not.
-	if page.fromGoogle == 0 && len(in.Filters) == 0 && in.Cursor == "" {
-		out.Notes = append(out.Notes, noDataNote(days, in.GenerativeAI))
-	}
+	out.Notes = append(out.Notes, in.emptyNote(page.fromGoogle, days)...)
 
 	out.Summary = fmt.Sprintf("%d rows, %s to %s", len(out.Rows), days.StartDate, days.EndDate)
 	if page.more {
@@ -432,6 +428,28 @@ func share(part, whole float64) *float64 {
 
 	return &v
 }
+
+// emptyNote explains an answer to which Google gave no row, on the first
+// page. A branded breakdown is empty for most properties, which says nothing of
+// their traffic. Otherwise, with no filter that could explain it, Google has no
+// data for the period. Rows removed by thresholds are neither.
+func (in QueryAnalyticsInput) emptyNote(fromGoogle int, days DateRange) []string {
+	switch {
+	case fromGoogle != 0 || in.Cursor != "":
+		return nil
+	case in.selection().uses(dimBranded):
+		return []string{noteBranded}
+	case len(in.Filters) == 0:
+		return []string{noDataNote(days, in.GenerativeAI)}
+	}
+
+	return nil
+}
+
+// noteBranded explains an empty branded answer. Google publishes no threshold,
+// so the server does not try to tell whether a property is eligible.
+const noteBranded = "Google gives branded data only for top-level properties with enough queries and impressions, " +
+	"from 2026-02-21: subdomains and URL paths have none. An empty answer does not mean zero traffic."
 
 // generativeAIStart is the first day of Google's generative AI data.
 const generativeAIStart = "2026-05-18"
