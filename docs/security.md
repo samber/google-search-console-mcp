@@ -85,7 +85,7 @@ Each instance is its own OAuth 2.1 authorization server toward MCP clients, buil
 
 ## Website
 
-- The website is static and served apart from the Go server. It runs no analytics today: the loader for Google Tag Manager, PostHog and Ahrefs skips a tracker whose key is empty, and all three are (`site/src/layouts/Base.astro`). Set this site's own keys to turn them on, then update the privacy page, which says the site runs none.
+- The website is static and served apart from the Go server. Its production builds load Google Tag Manager, PostHog (through a first-party proxy host, no session recording) and Ahrefs Web Analytics, each only when its key is set in `site/src/layouts/Base.astro`. The privacy page names all three.
 - The site's own events carry a name and nothing else (`connector_url_copy`, `github_click`).
 - The Go server serves no page of its own and loads no third-party script; its authorization pages are drawn from the website's design files.
 
