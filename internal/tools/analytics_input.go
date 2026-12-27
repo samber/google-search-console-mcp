@@ -95,7 +95,7 @@ const (
 type FilterInput struct {
 	Dimension string `json:"dimension" jsonschema:"query, page, country, device, search_appearance or branded"`
 	Operator  string `json:"operator,omitempty" jsonschema:"equals (default), not_equals, contains, not_contains, regex or not_regex (RE2 syntax)"`
-	Value     string `json:"value" jsonschema:"text to match: country is a 3-letter code (fra, usa), device is desktop, mobile or tablet, branded is branded or non_branded"`
+	Value     string `json:"value" jsonschema:"text to match: country is a 3-letter code (fra, usa), device is desktop, mobile or tablet, branded is branded or non_branded; for several countries or devices use operator regex, such as fra|usa"`
 }
 
 // analyticsSelection is what two analytics tools ask of Google in the same way.
