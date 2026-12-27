@@ -31,7 +31,7 @@ func TestQueryAnalytics_ExplainsAnEmptyBrandedAnswer(t *testing.T) {
 		}, nil, []string{brandedNote}},
 		"rows": {map[string]any{argDimensions: []string{dimBranded}}, []searchconsole.AnalyticsRow{row(1, 10, 3, "BRANDED")}, nil},
 		// Without branded, an empty answer keeps its own note.
-		"no branded": {map[string]any{argDimensions: []string{dimDevice}}, nil, []string{noDataNote(DateRange{"2026-11-26", "2026-12-23"}, false)}},
+		"no branded": {map[string]any{argDimensions: []string{dimDevice}}, nil, []string{noDataNote(DateRange{recentStart, recentEnd}, false)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

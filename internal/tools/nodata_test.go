@@ -12,6 +12,8 @@ import (
 const (
 	// recentStart is the first day of the default recent period of the harness.
 	recentStart = "2026-11-26"
+	// recentEnd is its last day.
+	recentEnd = "2026-12-23"
 	// yearAgoNote is the note for the period 52 weeks before the default one.
 	yearAgoNote = "Google returned no data for 2025-11-27 to 2025-12-24: do not report it as zero traffic. " +
 		"The property may have been added later, or the period may be older than the 16 months Google keeps."

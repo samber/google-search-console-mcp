@@ -20,7 +20,9 @@ const (
 	queryFell = "fell"
 	queryGrew = "grew"
 	// testCountry is a country code the tests filter on.
-	testCountry       = "fra"
+	testCountry = "fra"
+	// testEnd is the last day of the periods the tests choose.
+	testEnd           = "2026-12-07"
 	argGenerativeAI   = "generative_ai"
 	argMinImpressions = "min_impressions"
 	// typeImage is a search type that is only a value here.
@@ -58,12 +60,12 @@ func TestQueryAnalytics_Defaults(t *testing.T) {
 	h.ok(toolQueryAnalytics, queryArgs(), &out)
 
 	// 28 days ending 3 days before the 26th, Google's current day.
-	want := searchconsole.AnalyticsQuery{StartDate: "2026-11-26", EndDate: "2026-12-23", Dimensions: []string{}, Filters: []searchconsole.Filter{}, Limit: defaultAnalyticsLimit + 1}
+	want := searchconsole.AnalyticsQuery{StartDate: recentStart, EndDate: recentEnd, Dimensions: []string{}, Filters: []searchconsole.Filter{}, Limit: defaultAnalyticsLimit + 1}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
 	}
 
-	if out.Period != (DateRange{"2026-11-26", "2026-12-23"}) || out.NextCursor != "" ||
+	if out.Period != (DateRange{recentStart, recentEnd}) || out.NextCursor != "" ||
 		!slices.Equal(out.Columns, []string{metricClicks, metricImpressions, metricCTR, metricPosition}) ||
 		!reflect.DeepEqual(out.Rows, [][]any{{1.0, 10.0, 0.1, 3.0}}) {
 		t.Errorf("output = %+v", out)
@@ -75,7 +77,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 
 	h := newHarness(t)
 	h.ok(toolQueryAnalytics, map[string]any{
-		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
 		argDimensions: []string{dimQuery, dimAppearance},
 		argFilters: []map[string]any{
 			{argDimension: dimCountry, argValue: "FRA"},
@@ -87,14 +89,14 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
-		StartDate: testDay, EndDate: "2026-12-07", Dimensions: []string{"query", "searchAppearance"},
+		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, "searchAppearance"},
 		Filters: []searchconsole.Filter{
 			{Dimension: "country", Operator: "equals", Expression: "fra"},
 			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},
 			{Dimension: "query", Operator: "includingRegex", Expression: "^Go"},
 			{Dimension: dimPage, Operator: "contains", Expression: "/Blog/"},
 		},
-		Type: "web", DataState: "all", Aggregation: aggregationAuto, Limit: 6,
+		Type: typeWeb, DataState: "all", Aggregation: aggregationAuto, Limit: 6,
 	}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
@@ -112,7 +114,7 @@ func TestQueryAnalytics_MapsGenerativeAI(t *testing.T) {
 	}, nil)
 
 	got := h.client.sentQueries()[0]
-	if got.Type != "webMultimodal" || got.Scope != "generativeAi" || !slices.Equal(got.Dimensions, []string{"page", "country"}) {
+	if got.Type != "webMultimodal" || got.Scope != "generativeAi" || !slices.Equal(got.Dimensions, []string{dimPage, dimCountry}) {
 		t.Errorf("query = %+v, want webMultimodal, generativeAi, page and country", got)
 	}
 }
@@ -402,7 +404,7 @@ func TestCompareAnalytics(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.client.analytics = twoPeriods("2026-11-26",
+	h.client.analytics = twoPeriods(recentStart,
 		[]searchconsole.AnalyticsRow{row(10, 100, 7, queryFell), row(9, 50, 3, "new"), row(5, 100, 2, queryGrew)},
 		[]searchconsole.AnalyticsRow{row(40, 200, 4, queryFell), row(2, 80, 6, queryGrew), row(1, 9, 9, "gone")})
 
@@ -484,7 +486,7 @@ func TestCompareAnalytics_Periods(t *testing.T) {
 	}
 
 	h.ok(toolCompareAnalytics, map[string]any{
-		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
 		"compare_start_date": testPastDay, "compare_end_date": "2026-11-03",
 	}, &out)
 

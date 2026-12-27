@@ -233,9 +233,9 @@ func TestQueryAnalytics_CoverageTotalsFollowTheRows(t *testing.T) {
 	for name, tc := range map[string]struct {
 		aggregation, wantRows, wantTotals string
 	}{
-		"default": {"", "", googleAggregationByPage},
-		"auto":    {aggregationAuto, aggregationAuto, googleAggregationByPage},
-		"page":    {aggregationPage, googleAggregationByPage, googleAggregationByPage},
+		"default":       {"", "", googleAggregationByPage},
+		"auto":          {aggregationAuto, aggregationAuto, googleAggregationByPage},
+		aggregationPage: {aggregationPage, googleAggregationByPage, googleAggregationByPage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -283,7 +283,7 @@ func TestCompareAnalytics_ReportsQueryCoverage(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.client.analytics = twoPeriods("2026-11-26",
+	h.client.analytics = twoPeriods(recentStart,
 		[]searchconsole.AnalyticsRow{row(10, 100, 7, queryFell), row(9, 50, 3, "new"), row(5, 100, 2, queryGrew)},
 		[]searchconsole.AnalyticsRow{row(40, 200, 4, queryFell), row(2, 80, 6, queryGrew), row(1, 9, 9, "gone")})
 
@@ -336,7 +336,7 @@ func TestCompareAnalytics_CoverageNeedsEveryRowOfThePeriod(t *testing.T) {
 	}
 
 	h := newHarness(t)
-	h.client.analytics = twoPeriods("2026-11-26", []searchconsole.AnalyticsRow{row(10, 100, 7, "a")}, full)
+	h.client.analytics = twoPeriods(recentStart, []searchconsole.AnalyticsRow{row(10, 100, 7, "a")}, full)
 
 	var out CompareOutput
 
