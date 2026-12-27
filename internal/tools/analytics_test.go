@@ -78,7 +78,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 	h := newHarness(t)
 	h.ok(toolQueryAnalytics, map[string]any{
 		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
-		argDimensions: []string{dimQuery, dimAppearance},
+		argDimensions: []string{dimQuery, dimCountry},
 		argFilters: []map[string]any{
 			{argDimension: dimCountry, argValue: "FRA"},
 			{argDimension: dimDevice, argOperator: "not_equals", argValue: "mobile"},
@@ -89,7 +89,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
-		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, "searchAppearance"},
+		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, dimCountry},
 		Filters: []searchconsole.Filter{
 			{Dimension: "country", Operator: "equals", Expression: "fra"},
 			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},

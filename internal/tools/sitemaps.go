@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +20,10 @@ const (
 	maxSitemapLimit     = 500
 	// msgSitemapNotFound words a 404 on a sitemap.
 	msgSitemapNotFound = "sitemap or property not found: check them with list_sitemaps and list_properties"
+	// msgSitemapIndexRefused words a 400 on a sitemap index: Google answers it
+	// for one it has not downloaded yet.
+	msgSitemapIndexRefused = "Google cannot list this sitemap index: it may still be pending, or not be an index. " +
+		"Call list_sitemaps without sitemap_index and check its pending and index fields"
 )
 
 // ListSitemapsInput is the list_sitemaps input.
@@ -106,6 +111,10 @@ func (t toolset) listSitemaps(ctx context.Context, c searchconsole.Client, in Li
 
 	maps, err := c.ListSitemaps(ctx, property, in.SitemapIndex)
 	if err != nil {
+		if in.SitemapIndex != "" && errors.Is(err, searchconsole.ErrInvalidArgument) {
+			return ListSitemapsOutput{}, newInputError(msgSitemapIndexRefused)
+		}
+
 		return ListSitemapsOutput{}, mapError(err, msgSitemapNotFound)
 	}
 
