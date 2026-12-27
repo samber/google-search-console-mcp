@@ -65,7 +65,7 @@ func TestCompareAnalytics_BrandedFilterWithoutTotalsIsNoData(t *testing.T) {
 
 	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argFilters: brandedFilterArgs(), argCompareWith: compareWithYear}, &out)
 
-	if out.Totals != nil || out.EarlierTotals != nil || out.Summary != "no data for either period" ||
+	if out.Totals != nil || out.EarlierTotals != nil || out.Summary != summaryNoData ||
 		!slices.Equal(out.Notes, []string{brandedNote, brandedNote}) {
 		t.Errorf("totals %+v %+v, summary %q, notes %q", out.Totals, out.EarlierTotals, out.Summary, out.Notes)
 	}
@@ -85,8 +85,8 @@ func TestCompareAnalytics_BrandedFilterOnePeriodWithoutData(t *testing.T) {
 
 	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argFilters: brandedFilterArgs(), argCompareWith: compareWithYear}, &out)
 
-	if out.Totals == nil || out.EarlierTotals != nil || !slices.Equal(out.Notes, []string{brandedNote}) ||
-		out.Summary != "clicks 5, impressions 50; no data for the earlier period" {
+	if out.Totals == nil || out.EarlierTotals != nil || !slices.Equal(out.Notes, []string{noHistoryNote, brandedNote}) ||
+		out.Summary != "no data for the earlier period; clicks 5, impressions 50" {
 		t.Errorf("totals %+v %+v, summary %q, notes %q", out.Totals, out.EarlierTotals, out.Summary, out.Notes)
 	}
 }

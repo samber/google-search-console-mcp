@@ -52,8 +52,8 @@ func TestCompareAnalytics_PeriodWithoutDataIsNotZeroTraffic(t *testing.T) {
 		wantTotalsAbsent string
 	}{
 		"earlier": {
-			recentOnly, "clicks 499, impressions 22098; no data for the earlier period",
-			[]string{yearAgoNote},
+			recentOnly, "no data for the earlier period; clicks 499, impressions 22098",
+			[]string{noHistoryNote, yearAgoNote},
 			true, false,
 			map[string]any{argCompareWith: compareWithYear},
 			"earlier_totals",
@@ -66,7 +66,7 @@ func TestCompareAnalytics_PeriodWithoutDataIsNotZeroTraffic(t *testing.T) {
 			"totals",
 		},
 		"both": {
-			func(string) bool { return false }, "no data for either period",
+			func(string) bool { return false }, summaryNoData,
 			[]string{recentNote, yearAgoNote},
 			false, false,
 			map[string]any{argCompareWith: compareWithYear},
@@ -131,7 +131,7 @@ func TestCompareAnalytics_NoRowsWithoutDataForAPeriod(t *testing.T) {
 		t.Errorf("columns %v, rows %v, matching %d, coverage %+v %+v; want none of them", out.Columns, out.Rows, out.MatchingRows, out.QueryCoverage, out.EarlierQueryCoverage)
 	}
 
-	if out.Summary != "clicks 499, impressions 22098; no data for the earlier period" {
+	if out.Summary != "no data for the earlier period; clicks 499, impressions 22098" {
 		t.Errorf("summary = %q", out.Summary)
 	}
 }
@@ -146,7 +146,7 @@ func TestCompareAnalytics_NoDataNoteForGenerativeAI(t *testing.T) {
 
 	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argCompareWith: compareWithYear, argGenerativeAI: true}, &out)
 
-	if want := []string{yearAgoNote + " Generative AI data starts on 2026-05-18."}; !slices.Equal(out.Notes, want) {
+	if want := []string{noHistoryNote, yearAgoNote + " Generative AI data starts on 2026-05-18."}; !slices.Equal(out.Notes, want) {
 		t.Errorf("notes = %q, want %q", out.Notes, want)
 	}
 }
@@ -182,7 +182,7 @@ func TestCompareAnalytics_FilteredZerosAreRealWhenThePeriodHasData(t *testing.T)
 
 	h.ok(toolCompareAnalytics, filteredArgs(), &out)
 
-	if out.Totals == nil || out.EarlierTotals == nil || out.Summary != "clicks 0 to 0, impressions 0 to 0" || len(out.Notes) != 0 {
+	if out.Totals == nil || out.EarlierTotals == nil || out.Summary != summaryNoData || len(out.Notes) != 0 {
 		t.Errorf("totals %+v %+v, summary %q, notes %q; want today's zeros", out.Totals, out.EarlierTotals, out.Summary, out.Notes)
 	}
 
@@ -219,7 +219,7 @@ func TestCompareAnalytics_FilteredZeroIsNoDataWhenTheControlHasNone(t *testing.T
 	}
 
 	// The recent period holds zeros for this filter: its control found data.
-	if out.Totals.Clicks != 0 || out.Summary != "clicks 0, impressions 0; no data for the earlier period" {
+	if out.Totals.Clicks != 0 || out.Summary != summaryNoData {
 		t.Errorf("recent totals %+v, summary %q", out.Totals, out.Summary)
 	}
 }

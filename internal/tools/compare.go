@@ -246,6 +246,9 @@ func (in CompareInput) totalsOutput(periods [2]DateRange, noData [2]bool, res [c
 	}
 
 	out.Summary = totalsSummary(out.Totals, out.EarlierTotals)
+	if impressionsOf(out.Totals) > 0 && impressionsOf(out.EarlierTotals) == 0 {
+		out.Notes = append(out.Notes, noteNoHistory)
+	}
 
 	return out
 }
@@ -373,13 +376,26 @@ func periodsWithoutData(ctx context.Context, c searchconsole.Client, in CompareI
 	return none, nil
 }
 
+// noteNoHistory stops a comparison with nothing from reading as growth.
+const noteNoHistory = "The earlier period has no impressions: the property may not have existed or been verified then. " +
+	"Do not report this as growth."
+
+// impressionsOf is the impressions of a period, 0 for one without data.
+func impressionsOf(m *MetricsOutput) float64 {
+	if m == nil {
+		return 0
+	}
+
+	return m.Impressions
+}
+
 // totalsSummary words the totals of both periods; a nil one has no data.
 func totalsSummary(now, before *MetricsOutput) string {
 	switch {
-	case now == nil && before == nil:
-		return "no data for either period"
-	case before == nil:
-		return fmt.Sprintf("clicks %.0f, impressions %.0f; no data for the earlier period", now.Clicks, now.Impressions)
+	case impressionsOf(now) == 0 && impressionsOf(before) == 0:
+		return "no data in either period"
+	case impressionsOf(before) == 0:
+		return fmt.Sprintf("no data for the earlier period; clicks %.0f, impressions %.0f", now.Clicks, now.Impressions)
 	case now == nil:
 		return fmt.Sprintf("no data for the recent period; earlier clicks %.0f, impressions %.0f", before.Clicks, before.Impressions)
 	}
