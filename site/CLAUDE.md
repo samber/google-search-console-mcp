@@ -7,7 +7,7 @@
 - Design: Stripe-inspired (owner's chosen reference). White page, navy ink, the logo's colours (blue, pink, mint) blended into one gradient (`--g1`..`--g5`): an animated diagonal ribbon in the hero, corner washes on tiles, one navy closing section. Headlines pair a statement with a grey `.soft` second half. Schibsted Grotesk plus the system monospace, 16px/8px radii, light and dark from `prefers-color-scheme`.
 - CSS is minified with esbuild (`vite.build.cssMinify` in `astro.config.mjs`, `esbuild` dev dependency). The default minifier folds `animation` + `animation-timeline: view()` into a shorthand Chrome rejects, silently dropping every scroll-linked animation. Never name keyframes `marker`.
 - Motion is CSS only, each with a purpose: hero load-in, the chat demo playing once, the ribbon drifting, tile demos (chart, rows lighting up, index states) driven by scroll-driven animations (`animation-timeline: view()`) behind `@supports`. Reduced motion and unsupported browsers show the final state.
-- Token names in `src/styles/tokens.css` are fixed by `scripts/check-contrast.mjs`: `--red` is the "never kept" red, `--mark` the pale mint for what answers the question; `--mint` is the solid secondary colour (buttons, badges). The owner rejected yellow.
+- Token names in `src/styles/tokens.css` are fixed by `scripts/check-contrast.mjs`: `--red` is the "never kept" red, `--mark` the pale mint for what answers the question or gained clicks, `--mark-loss` the pale red for rows that lost clicks; `--mint` is the solid secondary colour (buttons, badges). The owner rejected yellow.
 - The connector URL box (`ConnectorUrl.astro`) appears twice (hero, closing step 1): give each instance a unique `id`; the copy script binds every `[data-copy-root]`.
   - Under the URL, six install buttons (ChatGPT, Claude, Mistral Vibe, Codex, Claude Code, Cursor; three per line, two on narrow screens) each open a native `<dialog>` with numbered steps. `CLIENTS` in the component holds them; a step is plain text with `code` and `[label](https://url)` pieces (external link with icon). Codex, Claude Code and Cursor dialogs copy a CLI command or JSON entry; the others copy the URL. `SERVER_NAME`, `DISPLAY_NAME`, `MISTRAL_NAME` and `SIGN_IN_STEP` at the top are the only per-product values.
   - Icons come from `simple-icons` (Claude, Claude Code, Mistral, Cursor) or are generic drawings (ChatGPT, Codex: OpenAI's logo is not in `simple-icons`, never draw it). The icon takes the brand colour, the border follows it on hover; no solid brand fill (white text fails AA).
@@ -17,7 +17,7 @@
 - `/llms.txt` (summary) and `/llms-full.txt` (every fact of the public pages, FAQ included) are built by `src/data/llms.ts` from the constants the pages use.
 - Logos (GitHub, assistants) come from the `simple-icons` dev dependency, inlined at build time.
 - Check every visual change in a real browser before reporting it: `astro preview`, then screenshots. Gates do not catch white text on white cards or missing spaces before inline spans (`{' '}`).
-- The example site (`halvard.example`) and its numbers are fictional. What a demo shows must be something the tools return.
+- The example site (`example.com`) and its numbers are fictional. What a demo shows must be something the tools return.
 
 ## Domains
 
