@@ -35,6 +35,8 @@ const (
 		"query_search_analytics reads clicks, impressions, CTR and position by query, page, country, device or date; " +
 		"it can sort and filter by metric, for example to find pages at positions 5 to 20. " +
 		"compare_search_analytics explains a rise or a drop between two periods. " +
+		"find_query_overlaps lists the queries for which several pages of a site compete, in 1 request: use it " +
+		"for cannibalization, duplicate content or which page to keep, instead of reading every query and page row. " +
 		"inspect_urls says whether pages are indexed and why not; it reads Google's index, not the live page, and " +
 		"cannot request indexing. " +
 		"list_sitemaps shows the state of sitemaps, submit_sitemaps and delete_sitemaps change them. " +

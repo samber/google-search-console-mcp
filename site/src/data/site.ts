@@ -62,6 +62,11 @@ export const TOOLS: readonly Tool[] = [
     group: 'measure',
   },
   {
+    name: 'find_query_overlaps',
+    summary: 'Find the queries for which several pages of your site compete, in one request.',
+    group: 'measure',
+  },
+  {
     name: 'inspect_urls',
     summary: 'See if Google indexed up to 20 pages, when it last read them and which canonical it chose.',
     group: 'index',

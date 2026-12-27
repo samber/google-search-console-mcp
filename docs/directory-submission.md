@@ -28,7 +28,7 @@ The Google OAuth client's authorized redirect URI is `https://mcp.google-search-
 | OpenAI domain verification                                                 | `--openai-apps-challenge`, served at `/.well-known/openai-apps-challenge`                                                      |
 | OpenAI plugin package                                                      | `plugin/openai/`, built by `make plugin-openai`, pinned by `TestOpenAIPluginPackage` and `TestOpenAIPluginIconMatchesSiteIcon` |
 
-Five of the nine tools only read (`readOnlyHint: true`). The four others write (`readOnlyHint: false`): `add_properties` and `submit_sitemaps` can be repeated safely, `delete_properties` and `delete_sitemaps` are destructive (`destructiveHint: true`). Every tool acts on the caller's own Search Console account only (`openWorldHint: false`).
+6 of the 10 tools only read (`readOnlyHint: true`). The 4 others write (`readOnlyHint: false`): `add_properties` and `submit_sitemaps` can be repeated safely, `delete_properties` and `delete_sitemaps` are destructive (`destructiveHint: true`). Every tool acts on the caller's own Search Console account only (`openWorldHint: false`).
 
 ## Blockers before either review can pass
 
@@ -49,7 +49,7 @@ Portal steps and the answers this project gives:
 | Step       | Answer                                                                                                                                                               |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connection | `https://mcp.google-search-console-mcp.samber.dev/mcp`, one URL for every user.                                                                                      |
-| Tools      | Synced from the server. All nine tools carry a title and hints.                                                                                                      |
+| Tools      | Synced from the server. All 10 tools carry a title and hints.                                                                                                        |
 | Listing    | Text below. Documentation URL: `https://google-search-console-mcp.samber.dev`. Privacy: `/privacy`.                                                                  |
 | Use cases  | Reads and writes. Users need a Google account with Google Search Console.                                                                                            |
 | Company    | Samuel Berthe, `https://github.com/samber`, contact `hello@samuel-berthe.fr`.                                                                                        |
