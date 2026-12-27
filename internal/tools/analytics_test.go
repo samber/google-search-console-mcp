@@ -17,9 +17,12 @@ const (
 	testDay     = "2026-12-01"
 	testPastDay = "2026-11-01"
 	// queryFell and queryGrew are the queries that moved between two periods.
-	queryFell       = "fell"
-	queryGrew       = "grew"
-	argGenerativeAI = "generative_ai"
+	queryFell         = "fell"
+	queryGrew         = "grew"
+	argGenerativeAI   = "generative_ai"
+	argMinImpressions = "min_impressions"
+	// typeImage is a search type that is only a value here.
+	typeImage = "image"
 	// msgNoAIQuery is the start of the refusal of generative_ai with query data.
 	msgNoAIQuery = "generative_ai has no query, search_appearance or branded data"
 )
@@ -324,7 +327,7 @@ func TestQueryAnalytics_SortsAndFiltersByMetric(t *testing.T) {
 
 	h.ok(toolQueryAnalytics, map[string]any{
 		argProperty: testDomain, argDimensions: []string{dimQuery}, argOrderBy: metricImpressions,
-		"min_impressions": 100, "min_position": 5, "max_position": 20, "max_ctr": 0.05,
+		argMinImpressions: 100, "min_position": 5, "max_position": 20, "max_ctr": 0.05,
 	}, &out)
 
 	want := [][]any{{"generics", 3.0, 900.0, 0.0033, 8.0}, {"channels", 2.0, 400.0, 0.005, 12.5}}
@@ -448,7 +451,7 @@ func TestCompareAnalytics(t *testing.T) {
 		"losses":           {map[string]any{argShow: showLosses}, []string{queryFell, "gone"}},
 		"gains":            {map[string]any{argShow: showGains}, []string{"new", queryGrew}},
 		"better positions": {map[string]any{argShow: showGains, argOrderBy: metricPosition}, []string{queryGrew}},
-		"without noise":    {map[string]any{"min_impressions": 60}, []string{queryFell, queryGrew}},
+		"without noise":    {map[string]any{argMinImpressions: 60}, []string{queryFell, queryGrew}},
 		"limit":            {map[string]any{argLimit: 1}, []string{queryFell}},
 	} {
 		if got := firstColumn(tc.extra); !slices.Equal(got, tc.want) {

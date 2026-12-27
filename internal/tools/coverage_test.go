@@ -110,7 +110,7 @@ func TestQueryAnalytics_CoverageSumsBeforeThresholds(t *testing.T) {
 	var out AnalyticsOutput
 
 	h.ok(toolQueryAnalytics, map[string]any{
-		argProperty: testDomain, argDimensions: []string{dimQuery}, "min_impressions": 300, argLimit: 1,
+		argProperty: testDomain, argDimensions: []string{dimQuery}, argMinImpressions: 300, argLimit: 1,
 	}, &out)
 
 	wantCoverage(t, out.QueryCoverage, 0.2465, 0.5, totalClicks, totalImpressions)

@@ -188,6 +188,12 @@ func (t toolset) queryAnalytics(ctx context.Context, c searchconsole.Client, in 
 		out.Rows = append(out.Rows, rowValues(r, hasPosition))
 	}
 
+	// Nothing from Google, with no filter that could explain it, on the first
+	// page: no data. Rows removed by thresholds are not.
+	if page.fromGoogle == 0 && len(in.Filters) == 0 && in.Cursor == "" {
+		out.Notes = append(out.Notes, noDataNote(days, in.GenerativeAI))
+	}
+
 	out.Summary = fmt.Sprintf("%d rows, %s to %s", len(out.Rows), days.StartDate, days.EndDate)
 	if page.more {
 		out.NextCursor = encodeCursor(analyticsCursor{
@@ -274,6 +280,8 @@ type rowsPage struct {
 	notes                   []string
 	// coverage is set on the first page of a grouping by query, when known.
 	coverage *QueryCoverage
+	// fromGoogle is how many rows Google returned, before any threshold.
+	fromGoogle int
 }
 
 // readRows reads one page: from Google directly when it can sort and page the
@@ -295,7 +303,10 @@ func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInpu
 
 		n := min(limit, len(res.Rows))
 
-		return rowsPage{rows: res.Rows[:n], more: len(res.Rows) > n, aggregation: res.Aggregation, incomplete: res.FirstIncomplete}, nil
+		return rowsPage{
+			rows: res.Rows[:n], more: len(res.Rows) > n, aggregation: res.Aggregation, incomplete: res.FirstIncomplete,
+			fromGoogle: len(res.Rows),
+		}, nil
 	}
 
 	q.Limit = searchconsole.MaxRows
@@ -310,7 +321,7 @@ func readRows(ctx context.Context, c searchconsole.Client, in QueryAnalyticsInpu
 		return rowsPage{}, err
 	}
 
-	page := rowsPage{aggregation: res[0].Aggregation, incomplete: res[0].FirstIncomplete}
+	page := rowsPage{aggregation: res[0].Aggregation, incomplete: res[0].FirstIncomplete, fromGoogle: len(res[0].Rows)}
 	truncated := len(res[0].Rows) >= searchconsole.MaxRows
 
 	if truncated && in.local() {
@@ -420,6 +431,23 @@ func share(part, whole float64) *float64 {
 	v := round(min(1, part/whole), shareDigits)
 
 	return &v
+}
+
+// generativeAIStart is the first day of Google's generative AI data.
+const generativeAIStart = "2026-05-18"
+
+// noDataNote tells that Google holds nothing for a period, which is not zero
+// traffic: the property may be newer, or the period older than Google's 16 months.
+func noDataNote(period DateRange, generativeAI bool) string {
+	note := fmt.Sprintf("Google returned no data for %s to %s: do not report it as zero traffic. "+
+		"The property may have been added later, or the period may be older than the 16 months Google keeps.",
+		period.StartDate, period.EndDate)
+
+	if generativeAI {
+		note += " Generative AI data starts on " + generativeAIStart + "."
+	}
+
+	return note
 }
 
 // noteTruncated warns that rows are missing from an answer computed here.
