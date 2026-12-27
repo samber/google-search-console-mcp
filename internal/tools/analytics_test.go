@@ -17,8 +17,11 @@ const (
 	testDay     = "2026-12-01"
 	testPastDay = "2026-11-01"
 	// queryFell and queryGrew are the queries that moved between two periods.
-	queryFell = "fell"
-	queryGrew = "grew"
+	queryFell       = "fell"
+	queryGrew       = "grew"
+	argGenerativeAI = "generative_ai"
+	// msgNoAIQuery is the start of the refusal of generative_ai with query data.
+	msgNoAIQuery = "generative_ai has no query, search_appearance or branded data"
 )
 
 // row is an analytics row with its CTR computed.
@@ -75,7 +78,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 			{argDimension: dimQuery, argOperator: opRegex, argValue: "^Go"},
 			{argDimension: dimPage, argOperator: "contains", argValue: "/Blog/"},
 		},
-		argSearchType: typeWebMultimodal, "generative_ai": true, argDataState: dataStateAll, argAggregation: "auto", argLimit: 5,
+		argSearchType: typeWeb, argDataState: dataStateAll, argAggregation: "auto", argLimit: 5,
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
@@ -86,10 +89,26 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 			{Dimension: "query", Operator: "includingRegex", Expression: "^Go"},
 			{Dimension: "page", Operator: "contains", Expression: "/Blog/"},
 		},
-		Type: "webMultimodal", Scope: "generativeAi", DataState: "all", Aggregation: "auto", Limit: 6,
+		Type: "web", DataState: "all", Aggregation: "auto", Limit: 6,
 	}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
+	}
+}
+
+// TestQueryAnalytics_MapsGenerativeAI covers the arguments the test above
+// cannot: Google refuses generative_ai with a query dimension.
+func TestQueryAnalytics_MapsGenerativeAI(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.ok(toolQueryAnalytics, map[string]any{
+		argProperty: testDomain, argDimensions: []string{dimPage, dimCountry}, argSearchType: typeWebMultimodal, argGenerativeAI: true,
+	}, nil)
+
+	got := h.client.sentQueries()[0]
+	if got.Type != "webMultimodal" || got.Scope != "generativeAi" || !slices.Equal(got.Dimensions, []string{"page", "country"}) {
+		t.Errorf("query = %+v, want webMultimodal, generativeAi, page and country", got)
 	}
 }
 
@@ -161,7 +180,16 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		"branded with query": {map[string]any{argFilters: append(filter(dimBranded, opEquals, brandedYes), filter(dimQuery, opEquals, "a")...)}, "cannot be combined"},
 		"property by page":   {map[string]any{argAggregation: aggregationProperty, argDimensions: []string{dimPage}}, "cannot be combined"},
 		"property, discover": {map[string]any{argAggregation: aggregationProperty, argSearchType: typeDiscover}, "does not exist"},
-		"generative ai":      {map[string]any{"generative_ai": true, argSearchType: "news"}, "generative_ai works with"},
+		"generative ai":      {map[string]any{argGenerativeAI: true, argSearchType: "news"}, "generative_ai works with"},
+		"ai, query dim":      {map[string]any{argGenerativeAI: true, argDimensions: []string{dimQuery}}, msgNoAIQuery},
+		"ai, query filter":   {map[string]any{argGenerativeAI: true, argFilters: filter(dimQuery, opEquals, "a")}, msgNoAIQuery},
+		"ai, appearance dim": {map[string]any{argGenerativeAI: true, argDimensions: []string{dimAppearance}}, msgNoAIQuery},
+		"ai, appearance fil": {map[string]any{argGenerativeAI: true, argFilters: filter(dimAppearance, opEquals, "AMP_BLUE_LINK")}, msgNoAIQuery},
+		"ai, branded dim":    {map[string]any{argGenerativeAI: true, argDimensions: []string{dimBranded}}, msgNoAIQuery},
+		"ai, branded filter": {map[string]any{argGenerativeAI: true, argFilters: filter(dimBranded, opEquals, brandedYes)}, msgNoAIQuery},
+		"discover, query":    {map[string]any{argSearchType: typeDiscover, argDimensions: []string{dimQuery}}, "search_type discover has no query data: use web, image, video or news"},
+		"news app, filter":   {map[string]any{argSearchType: typeGoogleNews, argFilters: filter(dimQuery, opEquals, "a")}, "search_type google_news has no query data"},
+		"multimodal, query":  {map[string]any{argSearchType: typeWebMultimodal, argDimensions: []string{dimQuery}}, "search_type web_multimodal has no query data"},
 		"order":              {map[string]any{argOrderBy: "revenue"}, "order_by must be"},
 		"ascending alone":    {map[string]any{"ascending": true}, "ascending needs order_by"},
 		"ctr in percent":     {map[string]any{"max_ctr": 2}, "ratio"},
@@ -478,4 +506,38 @@ func TestCompareAnalytics_Periods(t *testing.T) {
 
 	h.client.setErr(methodQuery, searchconsole.ErrNoAccess)
 	h.fail(toolCompareAnalytics, map[string]any{argProperty: testDomain}, msgNoAccess)
+}
+
+// TestCompareAnalytics_RefusesImpossibleCombinations: compare shares the checks
+// of query_search_analytics, and Google's bare 400 never reaches the user.
+func TestCompareAnalytics_RefusesImpossibleCombinations(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"ai, query dim": {map[string]any{argGenerativeAI: true, argDimensions: []string{dimQuery}}, msgNoAIQuery},
+		"ai, query filter": {map[string]any{
+			argGenerativeAI: true,
+			argFilters:      []map[string]any{{argDimension: dimQuery, argValue: "a"}},
+		}, msgNoAIQuery},
+		"discover, query": {map[string]any{argSearchType: typeDiscover, argDimensions: []string{dimQuery}}, "search_type discover has no query data"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			tc.args[argProperty] = testDomain
+
+			res := h.call(toolCompareAnalytics, tc.args)
+			if !res.IsError || !strings.Contains(resultText(res), tc.want) {
+				t.Errorf("error = %q (isError %v), want %q", resultText(res), res.IsError, tc.want)
+			}
+
+			if n := h.client.callsOf(methodQuery); n != 0 {
+				t.Errorf("Google calls = %d, want 0", n)
+			}
+		})
+	}
 }
