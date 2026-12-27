@@ -377,7 +377,7 @@ func TestAnalytics_SaysWhenRowsAreMissing(t *testing.T) {
 
 	h.ok(toolCompareAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimQuery}}, &cmpOut)
 
-	if len(cmpOut.Notes) != 1 || !strings.HasPrefix(cmpOut.Notes[0], noteTruncated) {
+	if len(cmpOut.Notes) != 2 || !strings.HasPrefix(cmpOut.Notes[0], noteTruncated) {
 		t.Errorf("compare notes = %v, want the truncation", cmpOut.Notes)
 	}
 }

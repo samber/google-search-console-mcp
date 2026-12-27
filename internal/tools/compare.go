@@ -272,6 +272,10 @@ func (in CompareInput) addRows(out *CompareOutput, res [compareRequests]searchco
 		out.Rows = append(out.Rows, r.values(hasPosition))
 	}
 
+	if hasPosition && len(out.Rows) > 0 {
+		out.Notes = append(out.Notes, notePositionChange)
+	}
+
 	out.Summary += fmt.Sprintf("; %d of %d rows", len(out.Rows), out.MatchingRows)
 
 	// The totals do not group by branded, so they are real: only the empty
@@ -379,6 +383,10 @@ func periodsWithoutData(ctx context.Context, c searchconsole.Client, in CompareI
 // noteNoHistory stops a comparison with nothing from reading as growth.
 const noteNoHistory = "The earlier period has no impressions: the property may not have existed or been verified then. " +
 	"Do not report this as growth."
+
+// notePositionChange tells the sign apart from that of clicks, where positive
+// is better.
+const notePositionChange = "position_change is recent minus earlier: negative is better."
 
 // impressionsOf is the impressions of a period, 0 for one without data.
 func impressionsOf(m *MetricsOutput) float64 {

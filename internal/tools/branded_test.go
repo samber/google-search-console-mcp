@@ -103,7 +103,7 @@ func TestCompareAnalytics_BrandedDimensionKeepsItsTotals(t *testing.T) {
 		want []string
 	}{
 		"no rows":   {nil, []string{brandedNote}},
-		"with rows": {[]searchconsole.AnalyticsRow{row(1, 10, 3, "BRANDED")}, nil},
+		"with rows": {[]searchconsole.AnalyticsRow{row(1, 10, 3, "BRANDED")}, []string{notePositionChange}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
