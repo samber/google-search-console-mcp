@@ -29,6 +29,7 @@
 | `list_properties`          | Lists your properties, their kind and your permission on each.                                                                                                                                                                                                                            |
 | `query_search_analytics`   | Clicks, impressions, CTR and average position by query, page, country, device, date, hour or search appearance, with filters. Sorts and filters by metric (`order_by`, `min_impressions`, `max_ctr`, `min_position`, `max_position`), for example to find the pages at positions 5 to 20. |
 | `compare_search_analytics` | Compares 2 periods (the one just before, the same weeks last year, or your own dates): totals, then the queries, pages, countries or devices that gained or lost the most.                                                                                                                |
+| `find_query_overlaps`      | Finds the queries for which several pages of your site appear in Google, in 1 request: clicks, impressions and position of each page. Candidates to review, not proof of a problem.                                                                                                       |
 | `inspect_urls`             | Says whether up to 20 pages are in Google's index and why not: robots.txt, noindex, failed fetch, canonical, last crawl, rich results.                                                                                                                                                    |
 | `list_sitemaps`            | Lists the submitted sitemaps, or the ones inside a sitemap index: last read, errors, warnings, number of URLs.                                                                                                                                                                            |
 | `submit_sitemaps`          | Submits up to 10 sitemaps, or asks Google to read them again.                                                                                                                                                                                                                             |
@@ -36,7 +37,7 @@
 | `add_properties`           | Adds up to 10 properties. You still verify ownership yourself in Search Console.                                                                                                                                                                                                          |
 | `delete_properties`        | Removes up to 5 properties from your account. The sites and their ranking do not change.                                                                                                                                                                                                  |
 
-Property ids are Google's own: `sc-domain:example.com` for a whole domain, `https://www.example.com/` for a URL prefix.
+Property ids are Google's own: `sc-domain:example.com` for a whole domain, `https://www.example.com/` for a URL prefix, `sc-creator-profile:...` for a social profile (YouTube, Instagram, TikTok, X; search performance only).
 
 The batch tools return one result per item. An array over its bound is refused before anything reaches Google.
 

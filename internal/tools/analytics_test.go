@@ -19,6 +19,16 @@ const (
 	// queryFell and queryGrew are the queries that moved between two periods.
 	queryFell = "fell"
 	queryGrew = "grew"
+	// testCountry is a country code the tests filter on.
+	testCountry = "fra"
+	// testEnd is the last day of the periods the tests choose.
+	testEnd           = "2026-12-07"
+	argGenerativeAI   = "generative_ai"
+	argMinImpressions = "min_impressions"
+	// typeImage is a search type that is only a value here.
+	typeImage = "image"
+	// msgNoAIQuery is the start of the refusal of generative_ai with query data.
+	msgNoAIQuery = "generative_ai has no query, search_appearance or branded data"
 )
 
 // row is an analytics row with its CTR computed.
@@ -50,12 +60,12 @@ func TestQueryAnalytics_Defaults(t *testing.T) {
 	h.ok(toolQueryAnalytics, queryArgs(), &out)
 
 	// 28 days ending 3 days before the 26th, Google's current day.
-	want := searchconsole.AnalyticsQuery{StartDate: "2026-11-26", EndDate: "2026-12-23", Dimensions: []string{}, Filters: []searchconsole.Filter{}, Limit: defaultAnalyticsLimit + 1}
+	want := searchconsole.AnalyticsQuery{StartDate: recentStart, EndDate: recentEnd, Dimensions: []string{}, Filters: []searchconsole.Filter{}, Limit: defaultAnalyticsLimit + 1}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
 	}
 
-	if out.Period != (DateRange{"2026-11-26", "2026-12-23"}) || out.NextCursor != "" ||
+	if out.Period != (DateRange{recentStart, recentEnd}) || out.NextCursor != "" ||
 		!slices.Equal(out.Columns, []string{metricClicks, metricImpressions, metricCTR, metricPosition}) ||
 		!reflect.DeepEqual(out.Rows, [][]any{{1.0, 10.0, 0.1, 3.0}}) {
 		t.Errorf("output = %+v", out)
@@ -67,7 +77,7 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 
 	h := newHarness(t)
 	h.ok(toolQueryAnalytics, map[string]any{
-		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
 		argDimensions: []string{dimQuery, dimAppearance},
 		argFilters: []map[string]any{
 			{argDimension: dimCountry, argValue: "FRA"},
@@ -75,21 +85,37 @@ func TestQueryAnalytics_MapsEveryArgument(t *testing.T) {
 			{argDimension: dimQuery, argOperator: opRegex, argValue: "^Go"},
 			{argDimension: dimPage, argOperator: "contains", argValue: "/Blog/"},
 		},
-		argSearchType: typeWebMultimodal, "generative_ai": true, argDataState: dataStateAll, argAggregation: "auto", argLimit: 5,
+		argSearchType: typeWeb, argDataState: dataStateAll, argAggregation: aggregationAuto, argLimit: 5,
 	}, nil)
 
 	want := searchconsole.AnalyticsQuery{
-		StartDate: testDay, EndDate: "2026-12-07", Dimensions: []string{"query", "searchAppearance"},
+		StartDate: testDay, EndDate: testEnd, Dimensions: []string{dimQuery, "searchAppearance"},
 		Filters: []searchconsole.Filter{
 			{Dimension: "country", Operator: "equals", Expression: "fra"},
 			{Dimension: "device", Operator: "notEquals", Expression: "MOBILE"},
 			{Dimension: "query", Operator: "includingRegex", Expression: "^Go"},
-			{Dimension: "page", Operator: "contains", Expression: "/Blog/"},
+			{Dimension: dimPage, Operator: "contains", Expression: "/Blog/"},
 		},
-		Type: "webMultimodal", Scope: "generativeAi", DataState: "all", Aggregation: "auto", Limit: 6,
+		Type: typeWeb, DataState: "all", Aggregation: aggregationAuto, Limit: 6,
 	}
 	if got := h.client.sentQueries(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("queries = %+v, want %+v", got, want)
+	}
+}
+
+// TestQueryAnalytics_MapsGenerativeAI covers the arguments the test above
+// cannot: Google refuses generative_ai with a query dimension.
+func TestQueryAnalytics_MapsGenerativeAI(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.ok(toolQueryAnalytics, map[string]any{
+		argProperty: testDomain, argDimensions: []string{dimPage, dimCountry}, argSearchType: typeWebMultimodal, argGenerativeAI: true,
+	}, nil)
+
+	got := h.client.sentQueries()[0]
+	if got.Type != "webMultimodal" || got.Scope != "generativeAi" || !slices.Equal(got.Dimensions, []string{dimPage, dimCountry}) {
+		t.Errorf("query = %+v, want webMultimodal, generativeAi, page and country", got)
 	}
 }
 
@@ -144,7 +170,7 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		argDimension:         {map[string]any{argDimensions: []string{"city"}}, "dimensions must be"},
 		"repeated dimension": {map[string]any{argDimensions: []string{dimQuery, dimQuery}}, "dimensions must be different"},
 		"search type":        {map[string]any{argSearchType: "maps"}, "search_type must be one of"},
-		argAggregation:       {map[string]any{argAggregation: "byPage"}, "aggregation must be one of"},
+		argAggregation:       {map[string]any{argAggregation: googleAggregationByPage}, "aggregation must be one of"},
 		"data state":         {map[string]any{argDataState: "fresh"}, "data_state must be"},
 		"data state by hour": {map[string]any{argDimensions: []string{dimHour}, argDataState: "fresh"}, "data_state must be"},
 		"final by hour":      {map[string]any{argDimensions: []string{dimHour}, argDataState: dataStateFinal}, "no final data"},
@@ -161,7 +187,16 @@ func TestQueryAnalytics_RefusesBadInput(t *testing.T) {
 		"branded with query": {map[string]any{argFilters: append(filter(dimBranded, opEquals, brandedYes), filter(dimQuery, opEquals, "a")...)}, "cannot be combined"},
 		"property by page":   {map[string]any{argAggregation: aggregationProperty, argDimensions: []string{dimPage}}, "cannot be combined"},
 		"property, discover": {map[string]any{argAggregation: aggregationProperty, argSearchType: typeDiscover}, "does not exist"},
-		"generative ai":      {map[string]any{"generative_ai": true, argSearchType: "news"}, "generative_ai works with"},
+		"generative ai":      {map[string]any{argGenerativeAI: true, argSearchType: "news"}, "generative_ai works with"},
+		"ai, query dim":      {map[string]any{argGenerativeAI: true, argDimensions: []string{dimQuery}}, msgNoAIQuery},
+		"ai, query filter":   {map[string]any{argGenerativeAI: true, argFilters: filter(dimQuery, opEquals, "a")}, msgNoAIQuery},
+		"ai, appearance dim": {map[string]any{argGenerativeAI: true, argDimensions: []string{dimAppearance}}, msgNoAIQuery},
+		"ai, appearance fil": {map[string]any{argGenerativeAI: true, argFilters: filter(dimAppearance, opEquals, "AMP_BLUE_LINK")}, msgNoAIQuery},
+		"ai, branded dim":    {map[string]any{argGenerativeAI: true, argDimensions: []string{dimBranded}}, msgNoAIQuery},
+		"ai, branded filter": {map[string]any{argGenerativeAI: true, argFilters: filter(dimBranded, opEquals, brandedYes)}, msgNoAIQuery},
+		"discover, query":    {map[string]any{argSearchType: typeDiscover, argDimensions: []string{dimQuery}}, "search_type discover has no query data: use web, image, video or news"},
+		"news app, filter":   {map[string]any{argSearchType: typeGoogleNews, argFilters: filter(dimQuery, opEquals, "a")}, "search_type google_news has no query data"},
+		"multimodal, query":  {map[string]any{argSearchType: typeWebMultimodal, argDimensions: []string{dimQuery}}, "search_type web_multimodal has no query data"},
 		"order":              {map[string]any{argOrderBy: "revenue"}, "order_by must be"},
 		"ascending alone":    {map[string]any{"ascending": true}, "ascending needs order_by"},
 		"ctr in percent":     {map[string]any{"max_ctr": 2}, "ratio"},
@@ -296,7 +331,7 @@ func TestQueryAnalytics_SortsAndFiltersByMetric(t *testing.T) {
 
 	h.ok(toolQueryAnalytics, map[string]any{
 		argProperty: testDomain, argDimensions: []string{dimQuery}, argOrderBy: metricImpressions,
-		"min_impressions": 100, "min_position": 5, "max_position": 20, "max_ctr": 0.05,
+		argMinImpressions: 100, "min_position": 5, "max_position": 20, "max_ctr": 0.05,
 	}, &out)
 
 	want := [][]any{{"generics", 3.0, 900.0, 0.0033, 8.0}, {"channels", 2.0, 400.0, 0.005, 12.5}}
@@ -304,7 +339,9 @@ func TestQueryAnalytics_SortsAndFiltersByMetric(t *testing.T) {
 		t.Errorf("rows = %v, want %v", out.Rows, want)
 	}
 
-	if q := h.client.sentQueries()[0]; q.Limit != searchconsole.MaxRows || q.Offset != 0 {
+	// The first page of a grouping by query also asks for the totals, in
+	// parallel: find the rows request by its dimensions.
+	if q, _ := queriesOf(t, h); q.Limit != searchconsole.MaxRows || q.Offset != 0 {
 		t.Errorf("query = %+v, want every row Google gives", q)
 	}
 
@@ -367,7 +404,7 @@ func TestCompareAnalytics(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.client.analytics = twoPeriods("2026-11-26",
+	h.client.analytics = twoPeriods(recentStart,
 		[]searchconsole.AnalyticsRow{row(10, 100, 7, queryFell), row(9, 50, 3, "new"), row(5, 100, 2, queryGrew)},
 		[]searchconsole.AnalyticsRow{row(40, 200, 4, queryFell), row(2, 80, 6, queryGrew), row(1, 9, 9, "gone")})
 
@@ -418,7 +455,7 @@ func TestCompareAnalytics(t *testing.T) {
 		"losses":           {map[string]any{argShow: showLosses}, []string{queryFell, "gone"}},
 		"gains":            {map[string]any{argShow: showGains}, []string{"new", queryGrew}},
 		"better positions": {map[string]any{argShow: showGains, argOrderBy: metricPosition}, []string{queryGrew}},
-		"without noise":    {map[string]any{"min_impressions": 60}, []string{queryFell, queryGrew}},
+		"without noise":    {map[string]any{argMinImpressions: 60}, []string{queryFell, queryGrew}},
 		"limit":            {map[string]any{argLimit: 1}, []string{queryFell}},
 	} {
 		if got := firstColumn(tc.extra); !slices.Equal(got, tc.want) {
@@ -449,7 +486,7 @@ func TestCompareAnalytics_Periods(t *testing.T) {
 	}
 
 	h.ok(toolCompareAnalytics, map[string]any{
-		argProperty: testDomain, argStartDate: testDay, argEndDate: "2026-12-07",
+		argProperty: testDomain, argStartDate: testDay, argEndDate: testEnd,
 		"compare_start_date": testPastDay, "compare_end_date": "2026-11-03",
 	}, &out)
 
@@ -478,4 +515,135 @@ func TestCompareAnalytics_Periods(t *testing.T) {
 
 	h.client.setErr(methodQuery, searchconsole.ErrNoAccess)
 	h.fail(toolCompareAnalytics, map[string]any{argProperty: testDomain}, msgNoAccess)
+}
+
+// TestCompareAnalytics_RefusesImpossibleCombinations: compare shares the checks
+// of query_search_analytics, and Google's bare 400 never reaches the user.
+func TestCompareAnalytics_RefusesImpossibleCombinations(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"ai, query dim": {map[string]any{argGenerativeAI: true, argDimensions: []string{dimQuery}}, msgNoAIQuery},
+		"ai, query filter": {map[string]any{
+			argGenerativeAI: true,
+			argFilters:      []map[string]any{{argDimension: dimQuery, argValue: "a"}},
+		}, msgNoAIQuery},
+		"discover, query": {map[string]any{argSearchType: typeDiscover, argDimensions: []string{dimQuery}}, "search_type discover has no query data"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			tc.args[argProperty] = testDomain
+
+			res := h.call(toolCompareAnalytics, tc.args)
+			if !res.IsError || !strings.Contains(resultText(res), tc.want) {
+				t.Errorf("error = %q (isError %v), want %q", resultText(res), res.IsError, tc.want)
+			}
+
+			if n := h.client.callsOf(methodQuery); n != 0 {
+				t.Errorf("Google calls = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// TestQueryAnalytics_DatedRowsAreChronological: with date and another
+// dimension Google sorts by clicks, but the schema promises oldest first.
+func TestQueryAnalytics_DatedRowsAreChronological(t *testing.T) {
+	t.Parallel()
+
+	// In Google's order: clicks, then whatever. Two rows tie on date and clicks.
+	byClicks := []searchconsole.AnalyticsRow{
+		row(9, 100, 1, "2026-12-02", "mobile"),
+		row(8, 100, 1, "2026-12-01", "mobile"),
+		row(8, 90, 1, "2026-12-03", "desktop"),
+		row(7, 50, 1, "2026-12-01", "tablet"),
+		row(7, 80, 1, "2026-12-01", "desktop"),
+		row(7, 80, 1, "2026-12-01", "bot"),
+		row(1, 10, 1, "2026-12-02", "desktop"),
+	}
+	// Date first, then clicks, impressions, then the keys.
+	want := []string{
+		"2026-12-01 mobile", "2026-12-01 bot", "2026-12-01 desktop", "2026-12-01 tablet",
+		"2026-12-02 mobile", "2026-12-02 desktop", "2026-12-03 desktop",
+	}
+
+	for name, tc := range map[string]struct {
+		dims []string
+		want []string
+	}{
+		"date first": {[]string{dimDate, dimDevice}, want},
+		// The position of date among the dimensions does not matter.
+		"date last": {[]string{dimDevice, dimDate}, []string{
+			"mobile 2026-12-01", "bot 2026-12-01", "desktop 2026-12-01", "tablet 2026-12-01",
+			"mobile 2026-12-02", "desktop 2026-12-02", "desktop 2026-12-03",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Rows reach this server with their keys in the order of the dimensions.
+			rows := make([]searchconsole.AnalyticsRow, 0, len(byClicks))
+
+			for _, r := range byClicks {
+				r.Keys = slices.Clone(r.Keys)
+				if tc.dims[0] == dimDevice {
+					r.Keys[0], r.Keys[1] = r.Keys[1], r.Keys[0]
+				}
+
+				rows = append(rows, r)
+			}
+
+			h := newHarness(t)
+			h.client.analytics = pagedRows(rows)
+
+			// Each row must come out once, in order, across the pages of the cursor.
+			var got []string
+
+			args := map[string]any{argProperty: testDomain, argDimensions: tc.dims, argLimit: 3}
+
+			for pages := 0; ; pages++ {
+				var out AnalyticsOutput
+
+				h.ok(toolQueryAnalytics, args, &out)
+
+				for _, r := range out.Rows {
+					got = append(got, fmt.Sprint(r[0], " ", r[1]))
+				}
+
+				if out.NextCursor == "" {
+					break
+				}
+
+				if pages > 10 {
+					t.Fatal("the cursor never ends")
+				}
+
+				args["cursor"] = out.NextCursor
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestQueryAnalytics_DateAloneKeepsGoogleOrder: Google sorts these rows, so
+// the server leaves them and pages through Google.
+func TestQueryAnalytics_DateAloneKeepsGoogleOrder(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.client.analytics = pagedRows([]searchconsole.AnalyticsRow{row(1, 1, 1, "2026-12-01"), row(2, 1, 1, "2026-12-02")})
+
+	h.ok(toolQueryAnalytics, map[string]any{argProperty: testDomain, argDimensions: []string{dimDate}, argLimit: 1}, nil)
+
+	if got := h.client.sentQueries(); len(got) != 1 || got[0].Limit != 2 {
+		t.Errorf("queries = %+v, want 1 paged request of 2 rows", got)
+	}
 }

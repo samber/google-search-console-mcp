@@ -42,6 +42,7 @@ const (
 	toolListProperties   = "list_properties"
 	toolQueryAnalytics   = "query_search_analytics"
 	toolCompareAnalytics = "compare_search_analytics"
+	toolFindOverlaps     = "find_query_overlaps"
 	toolListSitemaps     = "list_sitemaps"
 
 	// Argument names, matching the JSON schema property names.

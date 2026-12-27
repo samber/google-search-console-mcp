@@ -33,8 +33,10 @@ const (
 
 // Examples shown in errors, so a model can correct itself.
 const (
-	domainExample  = "sc-domain:example.com"
-	prefixExample  = "https://www.example.com/"
+	domainExample = "sc-domain:example.com"
+	prefixExample = "https://www.example.com/"
+	// profileExample starts the id of a social profile.
+	profileExample = "sc-creator-profile:"
 	sitemapExample = "https://www.example.com/sitemap.xml"
 	dateExample    = "2026-01-31"
 )
@@ -75,8 +77,8 @@ func detailedFormat(format string) (bool, error) {
 // propertyID validates a property id.
 func propertyID(s string) (string, error) {
 	if !searchconsole.ValidProperty(s) {
-		return "", newInputError(fmt.Sprintf("property must look like %q or %q (with the final slash), as list_properties returns it",
-			domainExample, prefixExample))
+		return "", newInputError(fmt.Sprintf("property must look like %q or %q (with the final slash), as list_properties returns it; a social profile starts with %q",
+			domainExample, prefixExample, profileExample))
 	}
 
 	return s, nil

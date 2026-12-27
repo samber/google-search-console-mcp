@@ -64,7 +64,7 @@ func (t toolset) registerPropertyTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "list_properties",
 		Title: "List properties",
-		Description: "List the websites (properties) of the user's Google Search Console account, with their permission " +
+		Description: "List the websites and social profiles (properties) of the user's Google Search Console account, with their permission " +
 			"level. Call it first: every other tool needs a property id from this list, passed unchanged. When both a " +
 			"domain property and a URL prefix cover a site, prefer the domain property, which counts all its hosts.",
 		Annotations: readOnly("List properties"),
