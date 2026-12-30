@@ -13,6 +13,8 @@
 
 `google-search-console-mcp` is a **remote** [MCP](https://modelcontextprotocol.io) server. One instance serves many Google accounts, each isolated from the others. See the [landing page](https://google-search-console-mcp.samber.dev) to join.
 
+<img width="1904" height="640" alt="image" src="https://github.com/user-attachments/assets/94714370-8aaa-4c90-bb96-914acebce342" />
+
 **See also:**
 
 - [Clever Cloud MCP](https://clevercloud-mcp.samber.dev): Manage your Clever Cloud applications, add-ons, deployments, logs and metrics from your assistant
